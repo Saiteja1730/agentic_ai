@@ -78,6 +78,7 @@ async def upsert_chunks(
     filename: str,
     chunks: list[str],
     vectors: list[list[float]],
+    parent_chunks: Optional[list[str]] = None,
 ) -> int:
     ready = await ensure_collection()
     if not ready:
@@ -85,18 +86,20 @@ async def upsert_chunks(
         return 0
     try:
         client = get_qdrant_client()
+        parents = parent_chunks or [""] * len(chunks)
         points = [
             qmodels.PointStruct(
                 id=str(uuid.uuid4()),
                 vector={"default": vector},
                 payload={
                     "text": chunk,
+                    "parent_text": ptext,
                     "filename": filename,
                     "session_id": session_id,
                     "chunk_index": idx,
                 },
             )
-            for idx, (chunk, vector) in enumerate(zip(chunks, vectors))
+            for idx, (chunk, vector, ptext) in enumerate(zip(chunks, vectors, parents))
         ]
         await client.upsert(collection_name=settings.QDRANT_COLLECTION, points=points)
         return len(points)
@@ -127,7 +130,8 @@ async def search(
         )
         return [
             {
-                "text": p.payload.get("text", "") if p.payload else "",
+                "text": (p.payload.get("parent_text") or p.payload.get("text", "")) if p.payload else "",
+                "child_text": p.payload.get("text", "") if p.payload else "",
                 "filename": p.payload.get("filename", "") if p.payload else "",
                 "score": getattr(p, "score", 0.0),
             }

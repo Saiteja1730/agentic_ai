@@ -23,15 +23,7 @@ def _deduplicate(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
-from app.rag.reranker import GeminiRelevanceReranker
-
-_reranker = None
-
-def get_reranker():
-    global _reranker
-    if _reranker is None:
-        _reranker = GeminiRelevanceReranker()
-    return _reranker
+from app.rag.reranker import get_reranker
 
 
 async def collect_evidence(

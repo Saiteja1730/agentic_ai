@@ -1,22 +1,21 @@
 """High level retrieval API combining embeddings + Qdrant search."""
 from app.config.settings import get_settings
 from app.rag import qdrant_store
-from app.rag.chunker import chunk_text
-from app.rag.embeddings import embed_query, embed_texts
-from app.utils.logger import get_logger
-
-settings = get_settings()
-logger = get_logger(__name__)
-
+from app.rag.chunker import chunk_text_parent_child
 
 async def index_document(session_id: str, filename: str, raw_text: str) -> int:
-    """Chunk, embed, and store a document's text under the given session."""
-    chunks = chunk_text(raw_text)
-    if not chunks:
+    """Chunk (parent-child hierarchy), embed child vectors, and store parent context."""
+    chunk_items = chunk_text_parent_child(raw_text)
+    if not chunk_items:
         return 0
-    vectors = await embed_texts(chunks)
-    count = await qdrant_store.upsert_chunks(session_id, filename, chunks, vectors)
-    logger.info("Indexed %s chunks from %s for session %s", count, filename, session_id)
+    child_texts = [item.text for item in chunk_items]
+    parent_texts = [item.parent_text or item.text for item in chunk_items]
+    
+    vectors = await embed_texts(child_texts)
+    count = await qdrant_store.upsert_chunks(
+        session_id, filename, child_texts, vectors, parent_chunks=parent_texts
+    )
+    logger.info("Indexed %s parent-child chunks from %s for session %s", count, filename, session_id)
     return count
 
 

@@ -37,8 +37,8 @@ async def chat_endpoint(request: ChatRequest) -> EventSourceResponse:
     session = get_or_create_session(request.session_id)
     graph = get_graph()
     
-    # Pre-classify query to conserve quota
-    route = classify_query(request.question, request.use_pdf_context)
+    # Pre-classify query using LLM router
+    route = await classify_query(request.question, request.use_pdf_context, session.session_id)
     
     # User-requested logging format
     display_route = "GENERAL" if "GENERAL" in route else "PDF" if "PDF" in route else "WEB"

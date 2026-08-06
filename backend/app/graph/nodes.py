@@ -46,14 +46,14 @@ async def pdf_search_node(state: ResearchState) -> dict[str, Any]:
             "document", "resume", "cv", "page", "section", "chapter", "this resume", 
             "candidate", "profile", "education", "experience", "skills", "projects", "summarize"
         ]
-        if any(kw in question for kw in pdf_keywords):
-            # Explicit intent
+        if any(kw in question for kw in pdf_keywords) or state.get("use_pdf_context", True):
+            # PDF context active or explicit PDF question
             return {
                 "pdf_results": [],
                 "final_answer": "No relevant information was found in the uploaded document."
             }
         else:
-            # Implicit intent (fallback to general)
+            # Implicit intent without active PDF context
             return {
                 "pdf_results": [],
                 "route": "GENERAL_SIMPLE"

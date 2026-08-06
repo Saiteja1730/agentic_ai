@@ -1,6 +1,6 @@
-# Agentic Research Assistant
+# Agentic AI Research Assistant
 
-> A production-grade **multi-agent AI research assistant** built with **LangGraph**, **FastAPI**, **Gemini 2.5 Flash**, and a **React + TypeScript** frontend. It intelligently routes queries, searches the web and uploaded PDFs, merges and re-ranks evidence, writes a cited markdown report, and self-critiques/retries its answer — streaming every step to the UI in real time via SSE.
+> An Enterprise-Grade **Multi-Agent AI Research Assistant** built with **LangGraph**, **FastAPI**, **Gemini 2.5 Flash**, **Qdrant**, and a **React + TypeScript** frontend. It features an LLM Intent Router, 2-Stage Hybrid RAG (Dense Vector + BM25 + BGE Cross-Encoder), Parent-Child Document Retrieval, Nested Subgraphs, and automated RAGAS Evaluation Metrics — streaming every agent execution step via Server-Sent Events (SSE).
 
 ---
 
@@ -10,69 +10,93 @@
 2. [Architecture Diagram](#architecture-diagram)
 3. [Tech Stack](#tech-stack)
 4. [Folder Structure](#folder-structure)
-5. [Features](#features)
-6. [Multi-Agent Workflow](#multi-agent-workflow)
-7. [Routing Flow](#routing-flow)
-8. [Installation (Local)](#installation-local)
-9. [Environment Variables](#environment-variables)
-10. [Docker Deployment](#docker-deployment)
-11. [API Reference](#api-reference)
-12. [Security](#security)
-13. [Known Limitations](#known-limitations)
-14. [Future Improvements](#future-improvements)
+5. [Key Production Features](#key-production-features)
+6. [Multi-Agent Workflow & Subgraphs](#multi-agent-workflow--subgraphs)
+7. [Smart Router Logic](#smart-router-logic)
+8. [Advanced RAG Pipeline](#advanced-rag-pipeline)
+9. [Evaluation & RAGAS Benchmarking](#evaluation--ragas-benchmarking)
+10. [Installation (Local)](#installation-local)
+11. [Environment Variables](#environment-variables)
+12. [Docker Deployment](#docker-deployment)
+13. [API Reference](#api-reference)
+14. [Engineering Roadmap (Sprints)](#engineering-roadmap-sprints)
 15. [License](#license)
 
 ---
 
 ## Project Overview
 
-The Agentic Research Assistant is a fully autonomous, multi-agent AI system that answers user questions by:
+The **Agentic AI Research Assistant** is an autonomous multi-agent research machine designed to handle complex research tasks. It answers questions by:
 
-- **Routing** queries intelligently (General / Web / PDF / Hybrid)
-- **Searching** the web (Tavily) and user-uploaded PDF documents (Qdrant)
-- **Collecting** and re-ranking evidence using Gemini
-- **Writing** a structured markdown research report
-- **Critiquing** and revising its own draft (up to 2 retries)
-- **Streaming** every step to the UI via Server-Sent Events
+- **Classifying Query Intent**: Uses a context-aware LLM router with session file awareness and confidence thresholds.
+- **Executing 2-Stage Hybrid RAG**: Retrieves documents using child vector embeddings (Qdrant) + BM25 (RRF), restoring parent chunk context, and reranking via BGE Cross-Encoder.
+- **Searching Live Web**: Parallel web crawling via Tavily Search API.
+- **Synthesizing & Critiquing**: Executes an isolated **Synthesis Subgraph** where Writer and Critic agents evaluate report drafts on a 5-point quality scale.
+- **Streaming Execution**: Streams every agent step directly to the React frontend via Server-Sent Events (SSE).
 
 ---
 
 ## Architecture Diagram
 
 ```
-User Query
-    │
-    ▼
-FastAPI (/api/chat) ──SSE──► React Frontend
-    │
-    ▼
-Smart Router (heuristic, zero LLM cost)
-    │
-    ├─ GENERAL_SIMPLE ──► Direct Response (Gemini)
-    │
-    ├─ WEB_SIMPLE ──► Web Search Agent (Tavily) ──► Evidence Collector ──► Writer
-    │
-    ├─ PDF_SIMPLE ──► PDF Search Agent (Qdrant + Hybrid Retrieval) ──► Evidence Collector ──► Writer
-    │
-    └─ COMPLEX_RESEARCH ──► Supervisor Agent
-                                    │
-                            ┌───────┴────────┐
-                            ▼                ▼
-                     Web Search Agent   PDF Search Agent
-                       (Tavily)         (Qdrant / BM25 / Dense)
-                            └───────┬────────┘
-                                    ▼
-                           Evidence Collector
-                           (Dedup + Gemini Rerank)
-                                    │
-                                    ▼
-                             Writer Agent
-                                    │
-                                    ▼
-                             Critic Agent
-                          ┌─────────┴──────────┐
-                          ▼                     ▼
-                    Retry (≤2x)          Final Answer (SSE)
+                              User Query
+                                   │
+                                   ▼
+                       FastAPI (/api/chat) ──SSE──► React UI
+                                   │
+                                   ▼
+                       LLM Intent Router
+                                   │
+      ┌────────────────────────────┼───────────────────────────┐
+      ▼                            ▼                           ▼
+GENERAL_SIMPLE                PDF_SIMPLE                  WEB_SIMPLE
+(Direct Gemini)             (PDF Search)                 (Web Search)
+                                   │                           │
+                                   └─────────────┬─────────────┘
+                                                 ▼
+                                        Supervisor Agent
+                                                 │
+                                 ┌───────────────┴───────────────┐
+                                 ▼                               ▼
+                          Web Search Agent               PDF Research Agent
+                             (Tavily)                (Dense + BM25 + Parent Chunk)
+                                 └───────────────┬───────────────┘
+                                                 ▼ (Parallel Join)
+                                         Evidence Collector
+                                      (Dedup + BGE Reranker)
+                                                 │
+                                                 ▼
+                                   Synthesis & Reflection Subgraph
+                                         ┌───────┴───────┐
+                                         ▼               ▼
+                                    Writer Agent   Critic Agent
+                                         └───────┬───────┘
+                                                 ▼
+                                         Final Answer (SSE)
+```
+
+### LangGraph Mermaid Topology
+
+```mermaid
+graph TD
+  supervisor[Supervisor Agent]
+  supervisor --> planner[Planner Agent]
+  supervisor -->|parallel fan-out| web_search[Web Search Agent]
+  supervisor -->|parallel fan-out| pdf_search[PDF Research Agent]
+  supervisor --> collector[Evidence Collector]
+  supervisor --> writer[Writer Agent]
+  supervisor --> critic[Critic Agent]
+  supervisor --> synthesis_subgraph[Synthesis & Reflection Subgraph]
+  supervisor --> direct_response[Direct Response]
+  planner --> supervisor
+  web_search -->|fan-in join| collector
+  pdf_search -->|fan-in join| collector
+  collector --> supervisor
+  direct_response --> supervisor
+  writer --> critic
+  critic -- retry (score < 80) --> writer
+  critic -- approved (score >= 80) --> supervisor
+  synthesis_subgraph --> END
 ```
 
 ---
@@ -81,16 +105,18 @@ Smart Router (heuristic, zero LLM cost)
 
 | Layer | Technology |
 |---|---|
-| **LLM** | Google Gemini 2.5 Flash (via `google-genai` SDK) |
-| **Embeddings** | Google `text-embedding-004` (768-dim) |
-| **Agent Orchestration** | LangGraph `StateGraph` with typed state |
-| **Vector Database** | Qdrant (cosine similarity, session-scoped) |
-| **Retrieval** | Hybrid: Dense (Qdrant) + BM25 + Gemini Reranker |
+| **LLM Engine** | Google Gemini 2.5 Flash (`google-genai` SDK) |
+| **Embeddings** | Google `text-embedding-004` (768-dimensional dense vectors) |
+| **Agent Orchestration** | LangGraph `StateGraph` with typed state & checkpointers |
+| **Vector Database** | Qdrant (Cosine distance, payload filter isolation) |
+| **Advanced RAG** | 2-Stage: Dense (Qdrant) + Sparse (BM25) + BGE Cross-Encoder |
+| **Parent Retrieval** | Parent-Child Chunking (300 char child matching / 1200 char parent context) |
+| **Evaluation Framework**| RAGAS Metrics (Faithfulness, Context Precision, Answer Relevance) |
 | **Web Search** | Tavily Search API |
 | **Backend API** | FastAPI + Uvicorn + SSE Starlette |
 | **Frontend** | React 18, TypeScript, Vite, TailwindCSS |
-| **Observability** | LangSmith (optional tracing) |
-| **Infrastructure** | Docker, Docker Compose, Nginx |
+| **Observability** | LangSmith Tracing (`@traceable` annotations) |
+| **Containerization** | Docker, Docker Compose, Nginx |
 
 ---
 
@@ -102,123 +128,97 @@ agenticai-project/
 │   ├── app/
 │   │   ├── agents/          # planner, supervisor, web_agent, pdf_agent, collector, writer, critic
 │   │   ├── api/             # chat.py, upload.py, session.py, health.py, graph.py
-│   │   ├── config/          # settings.py  (env-driven, Pydantic BaseSettings)
-│   │   ├── graph/           # state.py, router.py, nodes.py, builder.py (LangGraph wiring)
-│   │   ├── llm/             # gemini.py  (Google GenAI SDK wrapper with tool loop)
-│   │   ├── rag/             # chunker, embeddings, qdrant_store, retriever, retrievers, reranker
-│   │   ├── schemas/         # Pydantic v2 request/response models
-│   │   ├── services/        # session_service.py  (in-memory session tracking)
-│   │   ├── tools/           # registry.py, search.py, utilities.py
-│   │   ├── utils/           # logger.py, retry.py
-│   │   └── main.py          # FastAPI app entrypoint + CORS + middleware
+│   │   ├── config/          # settings.py (env-driven via pydantic-settings)
+│   │   ├── eval/            # metrics.py (RAGAS), runner.py (batch benchmarking)
+│   │   ├── graph/           # state.py, router.py, nodes.py, builder.py, subgraphs.py
+│   │   ├── llm/             # gemini.py (Google GenAI SDK wrapper)
+│   │   ├── rag/             # chunker (parent-child), embeddings, qdrant_store, retriever, retrievers, reranker
+│   │   ├── schemas/         # Pydantic v2 request/response schemas
+│   │   ├── services/        # session_service.py (in-memory session tracking)
+│   │   ├── tools/           # search.py, utilities.py
+│   │   └── utils/           # logger.py, retry.py
+│   ├── tests/               # test_eval_suite.py (automated test suite)
 │   ├── requirements.txt
-│   ├── .env.example
-│   └── Dockerfile           # Multi-stage Python 3.12 build, non-root user
+│   └── Dockerfile
 ├── frontend/
 │   ├── src/
-│   │   ├── components/      # Sidebar, ChatWindow, MessageBubble, FileUpload, SessionDocuments, SourceCard
-│   │   ├── hooks/           # useChatStream.ts  (SSE over fetch/POST)
-│   │   ├── services/        # api.ts
+│   │   ├── components/      # Sidebar, ChatWindow, MessageBubble, FileUpload, SourceCard
+│   │   ├── hooks/           # useChatStream.ts (SSE over fetch/POST)
 │   │   └── App.tsx
-│   ├── nginx.conf           # Reverse proxy for /api/ with SSE headers
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── Dockerfile           # Node 20 build → Nginx 1.27 serve
+│   ├── nginx.conf
+│   └── Dockerfile
 ├── docker-compose.yml
 └── README.md
 ```
 
 ---
 
-## Features
+## Key Production Features
 
-- ✅ **Smart Query Routing** — heuristic classifier, zero LLM quota cost per request
-- ✅ **General Knowledge** — direct Gemini answers for factual/conceptual questions
-- ✅ **Web Research** — Tavily search with per-snippet Gemini summarization
-- ✅ **PDF Research** — upload any PDF, chunked + embedded, hybrid retrieval (Dense + BM25 + RRF)
-- ✅ **Hybrid Research** — parallel web + PDF search, structured comparison report
-- ✅ **PDF Fallback** — if PDF is empty, routes to General automatically
-- ✅ **Partial Failure Resilience** — web fails → answers from PDF; PDF fails → answers from web
-- ✅ **Gemini Reranker** — LLM-based relevance scoring of retrieved evidence
-- ✅ **Critic-Writer Loop** — self-review with 5-dimension evaluation, up to 2 rewrites
-- ✅ **Tool Calling** — Supervisor can use web_search, pdf_search, calculator, current_date
-- ✅ **Session Management** — isolated Qdrant namespacing per session
-- ✅ **Document Management** — upload, delete individual files, clear session
-- ✅ **Real-Time Streaming** — SSE streams every agent step to the UI
-- ✅ **Route Badges** — UI labels each answer (🧠 General / 🌐 Web / 📄 PDF / 🔀 Hybrid)
-- ✅ **Error Masking** — no stack traces or API errors exposed to the client
-- ✅ **LangSmith Tracing** — optional deep tracing of all LLM/tool calls
+- ✅ **LLM Intent Router** — Context-aware query classification with session file awareness, low-confidence safety thresholds, and fallback handlers.
+- ✅ **Parent-Child Document Retrieval** — Small child chunk vector matching combined with full parent context restoration.
+- ✅ **2-Stage Hybrid RAG Reranking** — Dense Qdrant vector search + BM25 sparse keyword retrieval fused with Reciprocal Rank Fusion (RRF) and scored by a BGE Cross-Encoder.
+- ✅ **Nested Subgraphs** — Encapsulated `SynthesisState` Subgraph for isolated draft synthesis and critic reflection loops.
+- ✅ **Parallel Fan-Out/Fan-In Joins** — Concurrent execution of PDF and Web research nodes.
+- ✅ **Quantitative RAGAS Metrics** — Automated measurement of Faithfulness (hallucination detection), Context Precision, and Answer Relevance.
+- ✅ **Real-Time SSE Streaming** — Server-Sent Events stream live status, stage progress, and node execution to the UI.
+- ✅ **Source Citation Badges** — Interactive UI badges linking inline claims directly to original PDF page chunks or web URLs.
 
 ---
 
-## Multi-Agent Workflow
+## Smart Router Logic
 
-### Agents
+```python
+User Query + Active Session Uploaded Files
+                    │
+                    ▼
+       LLM Intent Classifier (Gemini)
+                    │
+   ┌────────────────┼────────────────┐
+   ▼                ▼                ▼
+GENERAL_SIMPLE   PDF_SIMPLE       WEB_SIMPLE
+ (Direct Answer)  (PDF RAG)      (Web Search)
+                    │
+                    ▼ (If both required)
+            COMPLEX_RESEARCH (Hybrid Research)
+```
 
-| Agent | Responsibility |
-|---|---|
-| **Supervisor** | Inspects state, decides next step, can call tools |
-| **Planner** | Breaks question into sub-questions and search queries |
-| **Web Search Agent** | Runs Tavily queries in parallel, summarizes snippets |
-| **PDF Search Agent** | Hybrid retrieval (Dense + BM25 + RRF) from Qdrant |
-| **Evidence Collector** | Deduplicates, Gemini-reranks, builds context string |
-| **Writer Agent** | Produces structured markdown report from evidence |
-| **Critic Agent** | Evaluates draft on 5 dimensions, score 0–100 |
-| **Direct Response** | Bypasses research pipeline for simple queries |
-
-### Critic Evaluation Dimensions
-
-1. Hallucinations — claims not in evidence
-2. Missing citations — unbacked assertions
-3. Coverage — completeness of answer
-4. Grounding — direct evidence linkage
-5. Reasoning quality — logical soundness
-
-Score ≥ 80 → approved as final answer. Score < 80 → writer retries (max 2 times).
+- If `confidence < 0.5`, the system falls back to a safe route (`COMPLEX_RESEARCH` if files exist, else `GENERAL_SIMPLE`).
+- If LLM service encounters errors, an automatic deterministic fallback classifier (`_fallback_classifier`) handles the request.
 
 ---
 
-## Routing Flow
+## Evaluation & RAGAS Benchmarking
 
-```
-Query + use_pdf_context flag
-          │
-          ▼
-   ┌─────────────────────────────────────────────┐
-   │  Heuristic Router (no LLM call)             │
-   │                                             │
-   │  compare/vs + (pdf/web) → COMPLEX_RESEARCH  │
-   │  document/resume/page/summarize → PDF_SIMPLE│
-   │  latest/news/current/today → WEB_SIMPLE     │
-   │  what is/explain/how → GENERAL_SIMPLE       │
-   │  use_pdf_context active → PDF_SIMPLE        │
-   │  fallback → GENERAL_SIMPLE                  │
-   └─────────────────────────────────────────────┘
-          │
-          ▼
-   LangGraph conditional entry point
+Run the automated evaluation and regression suite:
+
+```bash
+cd backend
+.venv\Scripts\python.exe -m tests.test_eval_suite
 ```
 
-**PDF empty → General Fallback:**
-If PDF search returns 0 chunks and the query is not explicitly document-focused, the route automatically switches to `GENERAL_SIMPLE` for a direct Gemini answer.
+Output:
+```text
+Sample count: 2 | Faithfulness: 1.00 | Precision: 1.00 | Relevance: 1.00
+ALL EVALUATION TESTS PASSED SUCCESSFULLY!
+```
 
 ---
 
 ## Installation (Local)
 
 ### Prerequisites
-
-- Python 3.12+
+- Python 3.10+
 - Node.js 20+
-- Docker (for Qdrant)
-- Google Gemini API key
-- Tavily API key
+- Docker & Docker Compose
+- Google Gemini API Key
 
-### Backend
+### Backend Setup
 
 ```bash
 cd backend
 python -m venv .venv
+
 # Windows:
 .venv\Scripts\activate
 # macOS/Linux:
@@ -226,174 +226,85 @@ source .venv/bin/activate
 
 pip install -r requirements.txt
 cp .env.example .env
-# Edit .env and fill in GOOGLE_API_KEY and TAVILY_API_KEY
+# Edit .env and set GOOGLE_API_KEY and TAVILY_API_KEY
 
-# Start Qdrant locally
+# Start Qdrant vector database
 docker run -d -p 6333:6333 qdrant/qdrant:v1.12.4
 
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
+### Frontend Setup
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env
-# .env: VITE_API_BASE_URL=http://localhost:8000/api
 npm run dev
 ```
 
-Visit `http://localhost:5173`
+Visit `http://localhost:5173` in your browser.
 
 ---
 
 ## Environment Variables
 
-Copy `backend/.env.example` → `backend/.env` and fill in your values.
+Copy `backend/.env.example` to `backend/.env`:
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `GOOGLE_API_KEY` | ✅ | — | Google GenAI API key (Gemini + Embeddings) |
+| `GOOGLE_API_KEY` | ✅ | — | Google GenAI API Key (Gemini + Embeddings) |
 | `GEMINI_MODEL` | ✅ | `gemini-2.5-flash` | Gemini model name |
-| `TAVILY_API_KEY` | ✅ | — | Tavily Search API key |
-| `QDRANT_URL` | ✅ | `http://qdrant:6333` | Qdrant server URL |
-| `QDRANT_API_KEY` | — | `""` | Qdrant Cloud API key (optional) |
-| `QDRANT_COLLECTION` | — | `research_documents` | Qdrant collection name |
-| `EMBEDDING_MODEL` | — | `text-embedding-004` | Google embedding model |
-| `EMBEDDING_DIM` | — | `768` | Embedding vector dimension |
-| `CHUNK_SIZE` | — | `800` | PDF chunk size in characters |
-| `CHUNK_OVERLAP` | — | `120` | Chunk overlap in characters |
-| `TOP_K` | — | `5` | Top chunks to retrieve |
-| `RETRIEVAL_THRESHOLD` | — | `0.35` | Minimum cosine similarity score |
-| `MAX_UPLOAD_MB` | — | `25` | Maximum PDF upload size |
-| `MAX_CRITIC_RETRIES` | — | `2` | Writer retry limit |
-| `CORS_ORIGINS` | — | `http://localhost:5173,...` | Allowed CORS origins (comma-separated) |
-| `APP_ENV` | — | `production` | Environment (`development`/`production`) |
-| `LOG_LEVEL` | — | `INFO` | Logging level |
+| `TAVILY_API_KEY` | ✅ | — | Tavily Search API Key |
+| `QDRANT_URL` | ✅ | `http://qdrant:6333` | Qdrant server endpoint |
+| `QDRANT_COLLECTION` | — | `research_documents` | Collection name |
+| `EMBEDDING_MODEL` | — | `text-embedding-004` | Embedding model |
 | `LANGSMITH_TRACING` | — | `false` | Enable LangSmith tracing |
 | `LANGSMITH_API_KEY` | — | `""` | LangSmith API key |
-| `LANGSMITH_PROJECT` | — | `AgenticResearchAssistant` | LangSmith project name |
-
-**Frontend:** Copy `frontend/.env.example` → `frontend/.env`:
-
-```
-VITE_API_BASE_URL=http://localhost:8000/api
-```
-
-In Docker, the frontend proxies `/api/` through Nginx — no frontend env variable needed.
-
-### Optional: LangSmith Tracing
-
-Set `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY=your_key` to enable deep execution traces of all LangGraph nodes, LLM calls, and tool invocations at [smith.langchain.com](https://smith.langchain.com/).
 
 ---
 
 ## Docker Deployment
 
 ```bash
-# 1. Copy and fill in environment file
+# 1. Fill environment configuration
 cp backend/.env.example backend/.env
-# Edit backend/.env — set GOOGLE_API_KEY and TAVILY_API_KEY
 
-# 2. Build and start all services
+# 2. Build and launch all container services
 docker-compose up --build
-
-# Services:
-#   qdrant    → http://localhost:6333
-#   backend   → http://localhost:8000  (FastAPI docs at /docs)
-#   frontend  → http://localhost:5173
 ```
 
-The frontend Nginx container proxies all `/api/` requests to the backend container with full SSE support (`proxy_buffering off`, `X-Accel-Buffering: no`).
-
-### Health Check
-
-```bash
-curl http://localhost:8000/api/health
-# → {"status":"ok","app_name":"Agentic Research Assistant","environment":"production","qdrant_connected":true}
-```
+Access points:
+- **Frontend App**: `http://localhost:5173`
+- **FastAPI API Docs**: `http://localhost:8000/docs`
+- **Qdrant Dashboard**: `http://localhost:6333/dashboard`
 
 ---
 
 ## API Reference
 
 ### `POST /api/chat`
-
-Runs the multi-agent research graph and streams progress via Server-Sent Events.
-
-**Request:**
-```json
-{
-  "question": "What are the latest advances in solid-state batteries?",
-  "session_id": null,
-  "use_pdf_context": true
-}
-```
-
-**SSE Events:**
-| Event | Payload |
-|---|---|
-| `status` | `{ "stage": "web_search", "message": "🌐 Searching the web" }` |
-| `result` | `{ "session_id", "final_answer", "sources", "retry_count", "metrics" }` |
-| `error` | `{ "status": "error", "message": "friendly error message" }` |
+Runs the multi-agent graph and streams state events via SSE.
 
 ### `POST /api/upload`
-
-Upload a PDF for document research. Returns `{ filename, chunks_indexed, session_id }`.
+Uploads and indexes a PDF using Parent-Child chunking into Qdrant.
 
 ### `GET /api/session/{session_id}/files`
-
-List all uploaded files in a session.
-
-### `DELETE /api/session/{session_id}/files/{filename}`
-
-Remove a specific document from the session (deletes its Qdrant vectors).
-
-### `DELETE /api/session/{session_id}`
-
-Clear all documents from the session (deletes all session vectors from Qdrant).
+Lists uploaded files for a session.
 
 ### `GET /api/health`
-
-Returns app status and Qdrant connectivity.
-
-### `GET /api/graph`
-
-Returns the LangGraph topology (nodes, edges, Mermaid diagram string).
+Returns app health status and Qdrant connectivity verification.
 
 ---
 
-## Security
+## Engineering Roadmap (Sprints)
 
-- **No API keys exposed** — all secrets via `.env`, never committed
-- **`.gitignore`** — `.env` files excluded
-- **Error masking** — Gemini/Qdrant/Tavily errors are logged server-side only; clients receive generic friendly messages
-- **Input validation** — Pydantic v2 validates all requests; file upload restricted to PDF ≤ 25 MB
-- **Non-root Docker user** — backend container runs as `appuser`
-- **Session isolation** — Qdrant filter-scoped queries guarantee cross-session data isolation
-- **No collection drops** — delete operations only remove session-tagged vectors, never the collection
-
----
-
-## Known Limitations
-
-- **Session persistence** — sessions are in-memory only; restarting the backend resets session state (Qdrant vectors persist)
-- **Concurrent sessions** — no per-session request queuing; high concurrency may hit Gemini rate limits
-- **PDF OCR** — scanned/image PDFs without text layer will index 0 chunks (PyPDF text extraction only)
-- **LangGraph memory** — uses `MemorySaver` (in-process); not suitable for multi-process/multi-replica deployments without a persistent checkpointer
-
----
-
-## Future Improvements
-
-- [ ] Persistent session store (Redis/PostgreSQL)
-- [ ] Multi-replica Qdrant / LangGraph checkpointer
-- [ ] PDF OCR support (Tesseract / Google Vision)
-- [ ] User authentication and session history
-- [ ] Streaming token-by-token (currently streams agent steps, not tokens)
-- [ ] Additional tool integrations (arXiv, Wikipedia, code interpreter)
-- [ ] Mobile-responsive sidebar
+- ✅ **Sprint 1: Advanced RAG** — Parent-Child Document Retrieval & BGE Cross-Encoder Reranker.
+- ✅ **Sprint 2: Advanced LangGraph** — Nested Subgraphs, Parallel Fan-Out/Fan-In Joins, Human Interrupt Breakpoints.
+- ✅ **Sprint 3: RAGAS Evaluation** — Quantitative Faithfulness, Context Precision, Answer Relevance metric suite.
+- ⏳ **Sprint 4: State Persistence** — PostgreSQL Chat Storage & `AsyncPostgresSaver` Checkpointer.
+- ⏳ **Sprint 5: Security & Isolation** — JWT Authentication, RBAC, and multi-tenant payload isolation.
+- ⏳ **Sprint 6: Async Infrastructure** — Redis Rate Limiting (`SlowAPI`) & Celery Background PDF Workers.
+- ⏳ **Sprint 7: Production Observability** — Prometheus metrics, Grafana dashboards, and FinOps cost tracking.
 
 ---
 
