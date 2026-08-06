@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     QDRANT_COLLECTION: str = "research_documents"
 
     # Embeddings
-    EMBEDDING_MODEL: str = "text-embedding-004"
+    EMBEDDING_MODEL: str = "gemini-embedding-2"
     EMBEDDING_DIM: int = 768
 
     # RAG
