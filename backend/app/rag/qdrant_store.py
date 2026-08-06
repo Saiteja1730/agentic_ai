@@ -19,9 +19,14 @@ _client: Optional[AsyncQdrantClient] = None
 def get_qdrant_client() -> AsyncQdrantClient:
     global _client
     if _client is None:
+        raw_url = (settings.QDRANT_URL or "").strip().rstrip("/")
+        # If port :6333 is appended to an https:// Qdrant Cloud URL, strip :6333 to avoid 404 REST API errors on Cloud
+        if raw_url.startswith("https://") and raw_url.endswith(":6333"):
+            raw_url = raw_url[:-5]
         _client = AsyncQdrantClient(
-            url=settings.QDRANT_URL,
+            url=raw_url,
             api_key=settings.QDRANT_API_KEY or None,
+            timeout=30.0,
         )
     return _client
 
@@ -29,9 +34,16 @@ def get_qdrant_client() -> AsyncQdrantClient:
 @async_retry(max_attempts=3, base_delay=1.0)
 async def _ensure_collection_internal() -> None:
     client = get_qdrant_client()
-    collections = await client.get_collections()
-    names = {c.name for c in collections.collections}
-    if settings.QDRANT_COLLECTION not in names:
+    try:
+        exists = await client.collection_exists(settings.QDRANT_COLLECTION)
+    except Exception:
+        try:
+            collections = await client.get_collections()
+            exists = any(c.name == settings.QDRANT_COLLECTION for c in collections.collections)
+        except Exception:
+            exists = False
+
+    if not exists:
         logger.info("Creating Qdrant collection: %s", settings.QDRANT_COLLECTION)
         await client.create_collection(
             collection_name=settings.QDRANT_COLLECTION,
