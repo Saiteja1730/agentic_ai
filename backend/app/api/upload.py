@@ -48,7 +48,7 @@ async def upload_pdf(
         logger.exception("Failed to process uploaded PDF")
         raise HTTPException(
             status_code=500,
-            detail="Failed to process the uploaded PDF. Please ensure it is a valid, text-based PDF and try again.",
+            detail=f"Failed to process uploaded PDF: {type(exc).__name__} - {str(exc)}",
         ) from exc
     finally:
         if os.path.exists(file_path):
