@@ -160,7 +160,8 @@ async def fetch_all_session_chunks(session_id: str) -> list[dict[str, Any]]:
         return [
             {
                 "id": p.id,
-                "text": p.payload.get("text", "") if p.payload else "",
+                "text": (p.payload.get("parent_text") or p.payload.get("text", "")) if p.payload else "",
+                "child_text": p.payload.get("text", "") if p.payload else "",
                 "filename": p.payload.get("filename", "") if p.payload else "",
             }
             for p in result

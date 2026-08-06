@@ -103,4 +103,15 @@ class HybridRetriever(BaseRetriever):
             items[txt]["score"] = score
             
         fused = sorted(list(items.values()), key=lambda x: x["score"], reverse=True)
-        return fused[:top_k]
+        retrieved_chunks = fused[:top_k]
+
+        # Safety Fallback: If vector/BM25 retrieval yields 0 results for an uploaded document,
+        # fallback to raw session chunks so full-document/summary queries always receive context.
+        if not retrieved_chunks:
+            all_chunks = await fetch_all_session_chunks(session_id)
+            if all_chunks:
+                import logging
+                logging.getLogger(__name__).info("[HybridRetriever Fallback] Empty vector matches for '%s'. Returning %d session chunks.", query, len(all_chunks))
+                return all_chunks[:top_k]
+
+        return retrieved_chunks

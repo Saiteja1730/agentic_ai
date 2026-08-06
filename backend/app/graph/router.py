@@ -19,11 +19,6 @@ class RouteType(str, Enum):
     PDF_SIMPLE = "PDF_SIMPLE"
     WEB_SIMPLE = "WEB_SIMPLE"
     COMPLEX_RESEARCH = "COMPLEX_RESEARCH"
-    # Extensible future routes:
-    # SQL_AGENT = "SQL_AGENT"
-    # CODE_AGENT = "CODE_AGENT"
-    # MEMORY_AGENT = "MEMORY_AGENT"
-    # IMAGE_AGENT = "IMAGE_AGENT"
 
 
 class RouterOutput(BaseModel):
@@ -36,26 +31,25 @@ ROUTER_SYSTEM_INSTRUCTION = """You are an Intelligent Query Intent Router for an
 Analyze the user's question, whether document context is enabled, and any uploaded files in the session.
 Classify the question into exactly ONE of the four routes:
 
+CRITICAL MANDATE FOR UPLOADED DOCUMENTS:
+- If ANY file is present in "Uploaded Files in Session" (e.g. "Saiteja_resume.pdf"):
+  1. If the question asks about a person, candidate, name, skill, CGPA, education, work experience, or document summary (e.g. "Who is Saiteja?", "What is his CGPA?", "Tell me about Saiteja", "Summarize this PDF", "Explain this resume"), you MUST route to "PDF_SIMPLE".
+  2. If the query contains any word or name present in the uploaded filenames (e.g., "Saiteja"), you MUST route to "PDF_SIMPLE".
+  3. Only route to "GENERAL_SIMPLE" if the query is a generic question completely unrelated to the uploaded files (e.g., "What is the capital of Japan?", "Explain photosynthesis").
+
 Available Routes:
 1. "PDF_SIMPLE" (PDF RAG):
-   - Select when the question targets information inside uploaded documents (e.g. candidate details like "Who is Saiteja?", metrics like "What is his CGPA?", skills, projects, work experience, document sections, or summarizing the resume/file).
+   - Targets information inside uploaded documents (candidate names, resume details, CGPA, experience, skills, projects, summarizing uploaded PDF).
 
 2. "GENERAL_SIMPLE" (General Knowledge):
-   - Select when the question is a standalone general knowledge, geography, science, math, or coding question that IS NOT specific to the uploaded documents or live web data.
+   - Standalone general knowledge, geography, science, math, or coding question UNRELATED to uploaded files.
    - Examples: "What is the capital of Japan?", "What is LangGraph?", "Explain photosynthesis".
 
 3. "WEB_SIMPLE" (Web Search):
-   - Select when the user requests current real-time events, latest news, live data, or current internet facts.
-   - Examples: "Latest AI news", "Current stock price of Apple", "Recent research papers on LLMs".
+   - Requests real-time internet events, current news, live stock prices, or recent online data.
 
 4. "COMPLEX_RESEARCH" (Hybrid Research):
-   - Select when the request requires synthesizing uploaded document data WITH live external web trends or external standards.
-   - Examples: "Compare my resume with current AI hiring trends", "Compare the technologies in my resume with latest LangGraph features", "Does my resume match current Google job requirements?".
-
-Decision Rules:
-- If a document is uploaded (e.g., "Saiteja_resume.pdf") and the query asks about a person, skill, metric, or detail likely contained in that document (e.g., "Who is Saiteja?", "What is his CGPA?"), route to "PDF_SIMPLE".
-- If a query is a general knowledge question unrelated to the uploaded document (e.g., "What is the capital of Japan?"), route to "GENERAL_SIMPLE".
-- If the query demands both document data and real-time internet research, route to "COMPLEX_RESEARCH".
+   - Synthesizes uploaded document data WITH live external web trends or job market requirements.
 
 Output MUST be a JSON object with keys: "route", "confidence", "reasoning"."""
 
@@ -94,7 +88,7 @@ async def classify_query(
                     "[Router] Low confidence (%.2f) for route '%s'. Falling back to safe route.",
                     confidence, chosen_route
                 )
-                chosen_route = RouteType.COMPLEX_RESEARCH.value if has_pdf else RouteType.GENERAL_SIMPLE.value
+                chosen_route = RouteType.PDF_SIMPLE.value if has_pdf else RouteType.GENERAL_SIMPLE.value
 
             # Validate route string matches RouteType values
             valid_routes = [r.value for r in RouteType]
@@ -118,23 +112,44 @@ def _fallback_classifier(query: str, use_pdf_context: bool, uploaded_files: list
     """Deterministic fallback router if the LLM classifier is unavailable."""
     query_lower = query.lower()
     
+    # Extract filename token stems
+    file_words = set()
+    for f in uploaded_files:
+        name_part = f.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").replace("(", " ").replace(")", " ")
+        for w in name_part.split():
+            if len(w) > 2 and not w.isdigit():
+                file_words.add(w.lower())
+
+    has_filename_match = any(w in query_lower for w in file_words)
+
     pdf_keywords = [
         "this pdf", "uploaded pdf", "uploaded file", "attached file", "attached document", 
         "document", "resume", "cv", "page", "section", "chapter", "this resume", 
-        "candidate", "profile", "education", "experience", "skills", "projects", "summarize"
+        "candidate", "profile", "education", "experience", "skills", "projects", "summarize",
+        "who is", "what is his", "what is her", "tell me about", "explain about", "cgpa", "who's"
     ]
     web_keywords = ["latest", "current", "today", "news", "internet", "search", "recent"]
     complex_keywords = ["compare", "versus", "vs", "match", "hiring trends"]
     
-    has_pdf = any(kw in query_lower for kw in pdf_keywords)
+    has_pdf_kw = any(kw in query_lower for kw in pdf_keywords)
     has_web = any(kw in query_lower for kw in web_keywords)
     is_complex = any(kw in query_lower for kw in complex_keywords)
-    
+
+    if (has_filename_match or has_pdf_kw) and (use_pdf_context or len(uploaded_files) > 0):
+        if is_complex:
+            return RouteType.COMPLEX_RESEARCH.value
+        return RouteType.PDF_SIMPLE.value
+
     if is_complex and (use_pdf_context or len(uploaded_files) > 0):
         return RouteType.COMPLEX_RESEARCH.value
-    if has_pdf:
-        return RouteType.PDF_SIMPLE.value
+        
     if has_web:
         return RouteType.WEB_SIMPLE.value
-        
+
+    if len(uploaded_files) > 0 and use_pdf_context:
+        # Default to PDF search if session has uploaded files unless query is explicit general knowledge
+        general_indicators = ["capital of", "photosynthesis", "speed of light", "distance from"]
+        if not any(gi in query_lower for gi in general_indicators):
+            return RouteType.PDF_SIMPLE.value
+
     return RouteType.GENERAL_SIMPLE.value
