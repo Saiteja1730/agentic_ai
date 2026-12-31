@@ -1,6 +1,6 @@
 # Agentic AI Research Assistant
 
-> An Enterprise-Grade **Multi-Agent AI Research Assistant** built with **LangGraph**, **FastAPI**, **Gemini 2.5 Flash**, **Qdrant**, and a **React + TypeScript** frontend. It features an LLM Intent Router, 2-Stage Hybrid RAG (Dense Vector + BM25 + BGE Cross-Encoder), Parent-Child Document Retrieval, Nested Subgraphs, and automated RAGAS Evaluation Metrics — streaming every agent execution step via Server-Sent Events (SSE).
+> A **multi-agent research assistant** built with **LangGraph 1.x**, **FastAPI**, **Gemini**, **Qdrant** and a **React + TypeScript** frontend. It has an LLM intent router, hybrid retrieval (dense + BM25 with reciprocal rank fusion), a local cross-encoder rerank, parent-child document retrieval, tools served over **MCP**, and a measured evaluation suite with a CI regression gate. Every execution step streams to the UI over Server-Sent Events.
 
 ---
 
@@ -21,6 +21,122 @@
 13. [API Reference](#api-reference)
 14. [Engineering Roadmap (Sprints)](#engineering-roadmap-sprints)
 15. [License](#license)
+
+---
+
+## Measured results
+
+Every number below was produced by `backend/app/eval/cli.py` on the datasets in
+`backend/eval/datasets/` and is reproducible with the commands at the end of this
+section. Nothing here is estimated. Numbers that have not been run yet say
+**pending** rather than being left out.
+
+### Tool layer
+
+| Suite | Cases | Result |
+|---|---|---|
+| Tool contracts (typed args, retries, timeouts, budgets, failure paths) | 27 | **27 / 27 pass**, offline, no API key |
+| Tool selection by the model (right tool, right arguments, banned tools) | 22 | **pending** |
+
+The contract suite covers: valid call, missing argument, extra argument, wrong
+type, unparseable expression, division by zero, code execution attempt refused,
+unknown tool, model-supplied session id rejected, timeout after retries,
+rate-limited then successful (3 attempts), permanent upstream failure, empty
+result, malformed upstream payload, duplicate call suppressed, result size cap.
+
+### Router
+
+| Router | Correct | Accuracy |
+|---|---|---|
+| LLM intent router | 37 / 40 | **0.925** |
+| Deterministic fallback router | 36 / 40 | **0.900** |
+
+### Retrieval, 24 gold-labelled questions, 136 chunks, same set for every row
+
+Gold labels are document plus an anchor sentence, so a chunk counts only if it
+actually contains the fact, not merely the right file. The corpus contains a
+near-duplicate vendor memo with the same vocabulary and different numbers, so
+precision is testable.
+
+| Variant | recall@5 | MRR | nDCG@5 | wrong document ranked first |
+|---|---|---|---|---|
+| v0 dense vector search only (previous behaviour) | 0.958 | 0.858 | 0.882 | 4.2% |
+| v1 + hybrid dense + BM25 with reciprocal rank fusion | **1.000** | 0.924 | 0.919 | 12.5% |
+| v2 + local ONNX cross-encoder rerank | 0.958 | 0.875 | 0.907 | 4.2% |
+| v3 + query rewriting | 0.958 | 0.854 | 0.897 | 8.3% |
+| v4 + contextual chunk prefixes | 0.958 | **0.889** | **0.922** | 4.2% |
+| v5 + CRAG-style correction | pending | pending | pending | pending |
+
+Read honestly: hybrid search finds a gold passage in the top five for every
+question but pulls the distractor document to rank one more often. The
+cross-encoder fixes the distractor problem and gives back one gold passage that
+fusion had at rank five. Query rewriting with a generic prompt buys nothing on
+this corpus, because the rewrites come back as near-duplicates of the question.
+Contextual chunks give the best ranking quality of the variants measured. The
+CRAG correction stage is implemented and switchable but its run hit the free-tier
+quota mid-measurement, so it is reported as pending rather than claimed.
+
+### Answers, retrieval-augmented QA
+
+| Metric | Value | n |
+|---|---|---|
+| Required fact coverage | **0.833** | 6 of 18 rows so far |
+| Forbidden fact rate (wrong tier or vendor number) | **0.000** | 6 |
+| Fully correct | **0.833** | 6 |
+
+The answers suite is running in slices because the free tier allows 15 model
+calls per minute per model. The remaining 12 rows and the LLM-judge scores are
+pending.
+
+### Versions
+
+Installed and exercised in this environment (Python 3.10.12):
+
+| Package | Version used | Newest published |
+|---|---|---|
+| google-genai | 2.33.0 | 3.12.0 (requires Python 3.11+) |
+| langgraph | 1.2.25 | 1.3.6 (requires Python 3.11+) |
+| mcp | 2.3.0 | 2.4.1 (requires Python 3.11+) |
+| qdrant-client | 1.20.1 | 1.21.0 |
+| pydantic | 2.14.4 | 2.14.4 |
+| onnxruntime | 1.23.2 | 1.32.0 |
+| Model | gemini-2.5-flash for generation, gemini-3.5-flash-lite for routing, rewriting and grading | the 3.x flash models returned 503 on this key during the run |
+
+The previous project pinned google-genai 0.5.0, langgraph 0.2.62 and langsmith
+0.2.11, and hand-wrote the model-facing tool schemas a second time.
+
+### What changed in the tool layer
+
+- One catalog (`app/tools/catalog.py`): each tool has a Pydantic argument model,
+  a timeout, a retry policy and its hidden server-side arguments. The schema sent
+  to the model is generated from the same Pydantic model the executor validates
+  against, so the two cannot drift.
+- The tools now live in an MCP server (`app/mcp_server/server.py`, mcp 2.x over
+  stdio). The client discovers them with `list_tools`, and at startup compares the
+  server's advertised arguments with the local catalog, failing loudly on drift.
+- Typed error codes with a model-facing sentence each: `INVALID_ARGS`,
+  `UNKNOWN_TOOL`, `TIMEOUT`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `EMPTY_RESULT`,
+  `INTERNAL`, `DUPLICATE`, `BUDGET_EXCEEDED`.
+- Retries with jittered exponential backoff only on transient codes, per-tool
+  timeouts, a result size cap, duplicate suppression, and a structured record per
+  call (tool, status, attempts, latency).
+- `session_id` is no longer a model argument. A model that sends one gets
+  `INVALID_ARGS`; the client injects the real session at dispatch.
+- The agent loop is bounded by turns, total calls and a wall-clock deadline, and
+  forces a final answer with tool calling switched off when the budget is spent.
+
+### Reproducing
+
+```bash
+cd backend
+python -m pytest tests -q                 # unit tests, no network
+python -m app.eval.cli --mode offline --gate    # offline suite + regression gate
+python -m app.eval.cli --mode live --suite retrieval   # needs GOOGLE_API_KEY
+```
+
+Set `GEMINI_MIN_INTERVAL_S=4.5` to stay inside the free tier's per-minute limits.
+The ONNX reranker is not committed (91 MB); fetch it with
+`python scripts/fetch_reranker.py`.
 
 ---
 
@@ -190,20 +306,15 @@ GENERAL_SIMPLE   PDF_SIMPLE       WEB_SIMPLE
 
 ## Evaluation & RAGAS Benchmarking
 
-Run the automated evaluation and regression suite:
+The evaluation lives in `backend/app/eval/`. Six suites, 143 labelled cases, three
+run modes (offline with no network, replay from recorded responses, live), a
+recorded baseline and a gate that fails CI when a metric drops.
 
-```bash
-cd backend
-.venv\Scripts\python.exe -m tests.test_eval_suite
-```
+The previous version of this section described RAGAS-style metrics scored over two
+hand-written rows that already contained their own answers, which measured the
+judge prompts rather than the system. That is gone. What is actually measured, on
+what dataset, with which version, is in [Measured results](#measured-results).
 
-Output:
-```text
-Sample count: 2 | Faithfulness: 1.00 | Precision: 1.00 | Relevance: 1.00
-ALL EVALUATION TESTS PASSED SUCCESSFULLY!
-```
-
----
 
 ## Installation (Local)
 

@@ -7,11 +7,13 @@ from enum import Enum
 from typing import Optional
 from pydantic import BaseModel, Field
 
+from app.config.settings import get_settings
 from app.llm.gemini import generate_json
 from app.services.session_service import get_or_create_session
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
+settings = get_settings()
 
 
 class RouteType(str, Enum):
@@ -75,6 +77,7 @@ async def classify_query(
             prompt=prompt,
             system_instruction=ROUTER_SYSTEM_INSTRUCTION,
             temperature=0.0,
+            model=settings.GEMINI_FAST_MODEL,
         )
 
         if data and "route" in data:
@@ -135,12 +138,12 @@ def _fallback_classifier(query: str, use_pdf_context: bool, uploaded_files: list
     has_web = any(kw in query_lower for kw in web_keywords)
     is_complex = any(kw in query_lower for kw in complex_keywords)
 
-    if (has_filename_match or has_pdf_kw) and (use_pdf_context or len(uploaded_files) > 0):
+    if (has_filename_match or has_pdf_kw) and use_pdf_context:
         if is_complex:
             return RouteType.COMPLEX_RESEARCH.value
         return RouteType.PDF_SIMPLE.value
 
-    if is_complex and (use_pdf_context or len(uploaded_files) > 0):
+    if is_complex and use_pdf_context:
         return RouteType.COMPLEX_RESEARCH.value
         
     if has_web:

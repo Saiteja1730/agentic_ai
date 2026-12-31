@@ -10,21 +10,11 @@ from langsmith import traceable
 
 logger = get_logger(__name__)
 
-# Benchmark evaluation dataset
-BENCHMARK_DATASET = [
-    {
-        "id": "test_1",
-        "question": "What is Saiteja CGPA?",
-        "context": "Saiteja is an AI Engineer who completed his degree with a CGPA of 9.2 from university.",
-        "answer": "Saiteja graduated with a CGPA of 9.2.",
-    },
-    {
-        "id": "test_2",
-        "question": "What is the capital of Japan?",
-        "context": "Tokyo is the capital city of Japan, known for its technology and culture.",
-        "answer": "The capital of Japan is Tokyo.",
-    },
-]
+# Deprecated: this module scored judge prompts against two hand-written rows with
+# the answers already filled in, so it measured the judges, not the pipeline.
+# The real suites live in app/eval/harness.py with gold-labelled datasets.
+# Kept only so old imports keep working.
+BENCHMARK_DATASET: list[dict[str, Any]] = []
 
 
 @traceable(run_type="chain", name="RAGAS_Batch_Benchmark_Run")

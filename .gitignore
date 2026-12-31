@@ -104,3 +104,8 @@ htmlcov/
 # Misc logs
 *.out
 *.err
+
+# Eval caches (rebuilt by the harness)
+/backend/eval/cache/
+# Local ONNX models
+/backend/models/
