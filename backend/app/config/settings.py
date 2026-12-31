@@ -13,7 +13,8 @@ class Settings(BaseSettings):
 
     # LLM
     GOOGLE_API_KEY: str = ""
-    GEMINI_MODEL: str
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_FAST_MODEL: str = "gemini-2.5-flash-lite"  # routing, rewriting, grading
 
     # Search
     TAVILY_API_KEY: str = ""
@@ -40,6 +41,27 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_MB: int = 25
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
+
+
+    # Tool layer
+    TOOL_BACKEND: str = "mcp"          # "mcp" (separate MCP server process) or "local"
+    TOOL_MAX_TURNS: int = 6            # model turns that may emit tool calls
+    TOOL_DEADLINE_S: float = 45.0      # wall clock for the whole tool loop
+    TOOL_MAX_CALLS: int = 12           # total tool calls per request
+
+    # Web search backend: "auto" (Tavily if a key is set), "cassette" (replay)
+    WEB_SEARCH_BACKEND: str = "auto"
+    WEB_SEARCH_CASSETTE: str = "eval/cassettes/web_search.json"
+
+    # Retrieval pipeline switches, so every upgrade can be measured on its own
+    RAG_HYBRID: bool = True            # dense + BM25 with reciprocal rank fusion
+    RAG_QUERY_REWRITE: bool = True     # rewrite/decompose the query before retrieval
+    RAG_CONTEXTUAL: bool = True        # prepend a context line to each chunk at index time
+    RAG_RERANK: str = "onnx"           # "onnx" (local cross-encoder), "gemini", "none"
+    RAG_CORRECTION: str = "crag"       # "off", "grade" (drop irrelevant), "crag" (re-retrieve)
+    RAG_SEMANTIC_CACHE: bool = False   # answer cache keyed by query embedding
+    RAG_SEMANTIC_CACHE_THRESHOLD: float = 0.96
+    ONNX_RERANKER_PATH: str = "models/ce-minilm-l6/onnx/model.onnx"
 
     # Agent control
     MAX_CRITIC_RETRIES: int = 2

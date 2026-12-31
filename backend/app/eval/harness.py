@@ -1,0 +1,378 @@
+"""The evaluation harness: six suites, one report, one gate.
+
+Modes
+  offline  no network at all: dataset validation, tool contracts, failure paths
+  live     routing, tool selection, retrieval variants and end-to-end answers
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import platform
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.config.settings import get_settings
+from app.eval import deterministic
+from app.eval.datasets import eval_root, fixture_documents, load_suite, validate_all
+from app.eval.judges import judge_answer
+from app.tools.catalog import TOOL_SPECS
+from app.tools.context import ToolContext
+from app.tools.errors import ToolError, ToolErrorCode
+from app.tools.spec import ToolRegistry, ToolResult, ToolSpec
+
+settings = get_settings()
+
+
+def _versions() -> dict[str, str]:
+    import importlib.metadata as md
+
+    out: dict[str, str] = {"python": platform.python_version()}
+    for package in ("google-genai", "langgraph", "mcp", "qdrant-client", "pydantic", "tavily-python", "onnxruntime", "ragas"):
+        try:
+            out[package] = md.version(package)
+        except md.PackageNotFoundError:
+            out[package] = "not-installed"
+    out["gemini_model"] = settings.GEMINI_MODEL
+    out["judge_prompt"] = __import__("app.eval.judges", fromlist=["PROMPT_VERSION"]).PROMPT_VERSION
+    return out
+
+
+# --------------------------------------------------------------------- contracts
+class FaultyBackend(ToolRegistry):
+    """Registry whose handlers fail on purpose, for the contract suite."""
+
+    def __init__(self) -> None:
+        specs = []
+        for spec in TOOL_SPECS.values():
+            specs.append(
+                ToolSpec(
+                    name=spec.name,
+                    description=spec.description,
+                    args_model=spec.args_model,
+                    handler=self._bind(spec.name),
+                    timeout_s=0.4,
+                    max_retries=2,
+                    result_cap_bytes=spec.result_cap_bytes,
+                    hidden_args=spec.hidden_args,
+                )
+            )
+        super().__init__(specs)
+
+    def _bind(self, name: str):
+        async def handler(args, ctx):  # noqa: ANN001
+            query = getattr(args, "query", "") or getattr(args, "expression", "")
+            mode = _FAULT_CASE.get("mode")
+            if mode == "timeout":
+                await asyncio.sleep(5)
+                return []
+            if mode == "flaky":
+                _FAULT_CASE["n"] = _FAULT_CASE.get("n", 0) + 1
+                if _FAULT_CASE["n"] < 3:
+                    raise ToolError(ToolErrorCode.RATE_LIMITED, "429 from upstream")
+                return [{"title": "ok", "url": "https://example.com", "snippet": "found it", "score": 0.9}]
+            if mode == "down":
+                raise ToolError(ToolErrorCode.UPSTREAM_ERROR, "502 from upstream")
+            if mode == "junk":
+                raise ToolError(ToolErrorCode.INTERNAL, "upstream returned a malformed payload", retryable=False)
+            if mode == "empty":
+                return []
+            if mode == "huge":
+                return [{"title": "x", "snippet": "y" * 12000, "url": "https://example.com", "score": 0.5}]
+            if mode == "ok" and name == "calculator":
+                return {"expression": query, "value": 8}
+            if mode == "ok" and name == "pdf_search":
+                return [{"document": "d.pdf", "passage": "text", "score": 0.8}]
+            return [{"title": "ok", "url": "https://example.com", "snippet": "found", "score": 0.9}]
+
+        return handler
+
+
+_FAULT_CASE: dict[str, Any] = {}
+
+
+def _fault_mode_for(note: str) -> str:
+    note = note.lower()
+    if "timeout" in note or "timed out" in note or "never answers" in note:
+        return "timeout"
+    if "429" in note or "flaky" in note:
+        return "flaky"
+    if "permanent" in note or "down" in note or "502" in note:
+        return "down"
+    if "malformed" in note or "junk" in note:
+        return "junk"
+    if "zero results" in note or "no documents" in note or "empty" in note:
+        return "empty"
+    if "size cap" in note or "truncat" in note:
+        return "huge"
+    return "ok"
+
+
+async def run_tool_contracts(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.tools.catalog import build_local_registry
+
+    faulty = FaultyBackend()
+    real = build_local_registry()
+    results = []
+    for row in rows:
+        # calculator and current_date are pure functions: their semantic cases
+        # (bad expression, division by zero, code execution) run on the real code.
+        backend = real if row["tool"] in {"calculator", "current_date"} else faulty
+        _FAULT_CASE.clear()
+        _FAULT_CASE["mode"] = _fault_mode_for(row.get("note", ""))
+        _FAULT_CASE["n"] = 0
+        ctx = ToolContext(session_id="eval-session")
+        result: ToolResult = await backend.execute(row["tool"], row.get("args", {}), ctx)
+        if row.get("note", "").lower().startswith("identical second call"):
+            ctx2 = ToolContext(session_id="eval-session")
+            ctx2.mark_called(row["tool"], json.dumps(row.get("args", {}), sort_keys=True))
+            result = await backend.execute(row["tool"], row.get("args", {}), ctx2)
+        status = "ok" if result.ok else ("empty" if result.error_code == "EMPTY_RESULT" else "error")
+        results.append(
+            {
+                "id": row["id"],
+                "note": row.get("note"),
+                "expected": row["expected"],
+                "actual_status": status,
+                "actual_error_code": result.error_code,
+                "attempts": result.attempts,
+                "truncated": result.truncated,
+                "latency_ms": result.latency_ms,
+            }
+        )
+    return {"rows": results, "metrics": deterministic.contract_metrics(results)}
+
+
+# ------------------------------------------------------------------- retrieval
+async def _index_corpus(session_id: str, contextual: bool) -> int:
+    from app.rag.retriever import index_document
+
+    settings.RAG_CONTEXTUAL = contextual
+    total = 0
+    for filename, text in fixture_documents().items():
+        total += await index_document(session_id, filename, text)
+    return total
+
+
+VARIANTS = [
+    ("v0_dense", {"hybrid": False, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False}),
+    ("v1_hybrid_rrf", {"hybrid": True, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False}),
+    ("v2_cross_encoder", {"hybrid": True, "rewrite": False, "rerank": "onnx", "correction": "off", "contextual": False}),
+    ("v3_query_rewrite", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": False}),
+    ("v4_contextual_chunks", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": True}),
+    ("v5_crag_correction", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "crag", "contextual": True}),
+]
+
+
+async def run_retrieval(rows: list[dict[str, Any]], variants: list[tuple[str, dict[str, Any]]] | None = None) -> dict[str, Any]:
+    from app.rag.pipeline import RetrievalConfig, retrieve
+
+    variants = variants or VARIANTS
+    sessions = {False: "eval-plain", True: "eval-contextual"}
+    needed = {bool(cfg["contextual"]) for _, cfg in variants}
+    indexed: dict[bool, int] = {}
+    for contextual, session in sessions.items():
+        if contextual in needed:
+            indexed[contextual] = await _index_corpus(session, contextual)
+
+    out: dict[str, Any] = {"indexed_chunks": {str(k): v for k, v in indexed.items()}, "variants": {}}
+    for name, cfg in variants:
+        config = RetrievalConfig(
+            hybrid=cfg["hybrid"],
+            rewrite=cfg["rewrite"],
+            rerank=cfg["rerank"],
+            correction=cfg["correction"],
+            top_k=5,
+        )
+        rows_out = []
+        for row in rows:
+            result = await retrieve(row["query"], sessions[cfg["contextual"]], config=config)
+            rows_out.append(
+                {
+                    "id": row["id"],
+                    "query": row["query"],
+                    "expected": row["expected"],
+                    "retrieved": [
+                        {"filename": c.get("filename", ""), "text": c.get("text", ""), "child_text": c.get("child_text", ""),
+                         "score": c.get("score", 0), "rerank_score": c.get("rerank_score")}
+                        for c in result.chunks
+                    ],
+                    "queries": result.queries,
+                }
+            )
+        out["variants"][name] = {
+            "config": cfg,
+            "metrics": deterministic.retrieval_metrics(rows_out, k=5),
+            "rows": rows_out,
+        }
+    return out
+
+
+# --------------------------------------------------------------------- answers
+ANSWER_SYSTEM = """Answer the question using ONLY the evidence provided.
+Rules:
+- At most three sentences.
+- State the exact figures, dates and names from the evidence.
+- If the evidence does not contain the answer, say that plainly in one sentence.
+- Do not add background, do not list other tiers or other vendors, do not use headings."""
+
+
+async def answer_from_context(question: str, context: str) -> str:
+    from app.llm.gemini import generate_text
+
+    return await generate_text(
+        f"Question: {question}\n\nEvidence:\n{context}",
+        system_instruction=ANSWER_SYSTEM,
+        temperature=0.0,
+        max_output_tokens=300,
+    )
+
+
+async def run_answers(rows: list[dict[str, Any]], judge: bool = False) -> dict[str, Any]:
+    from app.rag.pipeline import RetrievalConfig, retrieve
+
+    session = f"eval-answers-{int(time.time())}"
+    await _index_corpus(session, contextual=settings.RAG_CONTEXTUAL)
+    config = RetrievalConfig.from_settings()
+    out_rows = []
+    for row in rows:
+        context_chunks = []
+        if row.get("documents"):
+            result = await retrieve(row["question"], session, config=config)
+            context_chunks = result.chunks
+        context = "\n\n".join(
+            f"[{c.get('filename', 'doc')}] {c.get('text', '')}" for c in context_chunks
+        ) or "(no documents were retrieved)"
+        answer = await answer_from_context(row["question"], context)
+        entry: dict[str, Any] = {
+            "id": row["id"],
+            "question": row["question"],
+            "answer": answer,
+            "expected": row["expected"],
+            "sources": [c.get("filename") for c in context_chunks],
+        }
+        if judge:
+            entry["judge"] = await judge_answer(row["question"], context, answer)
+        out_rows.append(entry)
+    metrics = deterministic.answer_metrics(out_rows)
+    if judge:
+        for key in ("faithfulness", "answer_relevance", "context_precision"):
+            values = [r["judge"][key] for r in out_rows if r.get("judge")]
+            metrics[f"mean_{key}"] = round(sum(values) / max(1, len(values)), 4)
+    return {"rows": out_rows, "metrics": metrics}
+
+
+# ---------------------------------------------------------------------- routing
+async def run_routing(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.graph.router import _fallback_classifier, classify_query
+    from app.services.session_service import get_or_create_session
+
+    out_rows = []
+    for row in rows:
+        session = get_or_create_session(f"route-{row['id']}")
+        session.uploaded_files = list(row.get("uploaded_files", []))
+        actual = await classify_query(row["query"], use_pdf_context=row.get("use_pdf_context", True), session_id=session.session_id)
+        fallback = _fallback_classifier(row["query"], row.get("use_pdf_context", True), list(row.get("uploaded_files", [])))
+        out_rows.append({"id": row["id"], "query": row["query"], "expected": row["expected"], "actual": actual, "fallback": fallback})
+    llm = deterministic.route_accuracy(out_rows)
+    fallback_metrics = deterministic.route_accuracy([{**r, "actual": r["fallback"]} for r in out_rows])
+    return {"rows": out_rows, "metrics": {"llm": llm, "fallback": fallback_metrics}}
+
+
+# ------------------------------------------------------------------ tool choice
+TOOL_CHOICE_SYSTEM = """You are choosing tools for a research assistant.
+Call the tools you need to answer the question, then answer. Use the fewest tools possible.
+If no tool is needed, answer directly."""
+
+
+async def run_tool_choice(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.llm.gemini import generate_with_tools
+    from app.tools import get_tool_registry
+    from app.services.session_service import get_or_create_session
+
+    registry = await get_tool_registry()
+    out_rows = []
+    for row in rows:
+        session = get_or_create_session(f"tool-{row['id']}")
+        session.uploaded_files = list(row.get("documents", []))
+        ctx = ToolContext(session_id=session.session_id, deadline_s=60)
+        try:
+            result = await generate_with_tools(
+                row["question"], registry, ctx, system_instruction=TOOL_CHOICE_SYSTEM, max_turns=3
+            )
+            used = [record["tool"] for record in result.records]
+            arg_valid = all(record.get("error_code") not in {"INVALID_ARGS"} for record in result.records)
+            out_rows.append(
+                {
+                    "id": row["id"],
+                    "question": row["question"],
+                    "expected": row["expected"],
+                    "actual_tools": used,
+                    "arg_valid": arg_valid,
+                    "answer": result.text[:400],
+                    "records": result.records,
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            out_rows.append(
+                {
+                    "id": row["id"],
+                    "question": row["question"],
+                    "expected": row["expected"],
+                    "actual_tools": [],
+                    "arg_valid": False,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
+    return {"rows": out_rows, "metrics": deterministic.tool_selection_score(out_rows)}
+
+
+# ------------------------------------------------------------------ run + report
+async def run(
+    mode: str,
+    suites: list[str] | None = None,
+    out_path: Path | None = None,
+    variants: list[str] | None = None,
+    offset: int = 0,
+    limit: int | None = None,
+    judge: bool = False,
+) -> dict[str, Any]:
+    started = time.time()
+    suites = suites or (["tool_contracts"] if mode == "offline" else ["routing", "tools", "retrieval", "answers"])
+    report: dict[str, Any] = {
+        "mode": mode,
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "versions": _versions(),
+        "settings": {
+            "tool_backend": settings.TOOL_BACKEND,
+            "rag_hybrid": settings.RAG_HYBRID,
+            "rag_rewrite": settings.RAG_QUERY_REWRITE,
+            "rag_rerank": settings.RAG_RERANK,
+            "rag_correction": settings.RAG_CORRECTION,
+            "rag_contextual": settings.RAG_CONTEXTUAL,
+        },
+        "datasets": validate_all(),
+        "suites": {},
+    }
+    def slice_rows(name: str) -> list[dict[str, Any]]:
+        rows = load_suite(name)
+        return rows[offset : (offset + limit) if limit else None]
+
+    if "tool_contracts" in suites:
+        report["suites"]["tool_contracts"] = await run_tool_contracts(slice_rows("tool_contracts"))
+    if "routing" in suites:
+        report["suites"]["routing"] = await run_routing(slice_rows("routing"))
+    if "tools" in suites:
+        report["suites"]["tools"] = await run_tool_choice(slice_rows("tools"))
+    if "retrieval" in suites:
+        selected = [v for v in VARIANTS if not variants or v[0] in variants]
+        report["suites"]["retrieval"] = await run_retrieval(slice_rows("retrieval"), variants=selected)
+    if "answers" in suites:
+        report["suites"]["answers"] = await run_answers(slice_rows("answers"), judge=judge)
+    report["elapsed_s"] = round(time.time() - started, 1)
+    if out_path:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(report, indent=2))
+    return report

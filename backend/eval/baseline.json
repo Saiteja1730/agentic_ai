@@ -1,0 +1,31 @@
+{
+  "recorded_at": "2026-12-31T00:00:00Z",
+  "note": "Floors are the levels this project is expected to hold. tolerance is how far a metric may drift below the last recorded value before the gate fails.",
+  "floors": {
+    "tool_contracts.pass_rate": {
+      "floor": 0.95,
+      "tolerance": 0.02
+    },
+    "retrieval.v4_contextual_chunks.recall@5": {
+      "floor": 0.85,
+      "tolerance": 0.05
+    },
+    "retrieval.v4_contextual_chunks.mrr": {
+      "floor": 0.8,
+      "tolerance": 0.05
+    },
+    "answers.required_fact_coverage": {
+      "floor": 0.7,
+      "tolerance": 0.1
+    },
+    "answers.forbidden_fact_rate": {
+      "floor": 0.0,
+      "tolerance": 0.1
+    },
+    "routing.llm.accuracy": {
+      "floor": 0.85,
+      "tolerance": 0.05
+    }
+  },
+  "last": {}
+}

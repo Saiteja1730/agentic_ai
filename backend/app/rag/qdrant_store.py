@@ -23,11 +23,15 @@ def get_qdrant_client() -> AsyncQdrantClient:
         # If port :6333 is appended to an https:// Qdrant Cloud URL, strip :6333 to avoid 404 REST API errors on Cloud
         if raw_url.startswith("https://") and raw_url.endswith(":6333"):
             raw_url = raw_url[:-5]
-        _client = AsyncQdrantClient(
-            url=raw_url,
-            api_key=settings.QDRANT_API_KEY or None,
-            timeout=30.0,
-        )
+        if raw_url in {"", ":memory:", "memory"}:
+            # In-process mode: used by the evaluation harness and tests, no server needed.
+            _client = AsyncQdrantClient(location=":memory:")
+        else:
+            _client = AsyncQdrantClient(
+                url=raw_url,
+                api_key=settings.QDRANT_API_KEY or None,
+                timeout=30.0,
+            )
     return _client
 
 

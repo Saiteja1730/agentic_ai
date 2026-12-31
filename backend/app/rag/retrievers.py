@@ -6,6 +6,9 @@ from typing import Any
 from rank_bm25 import BM25Okapi
 
 from app.rag.embeddings import embed_query
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
 from app.rag.qdrant_store import search as qdrant_search, fetch_all_session_chunks
 
 
@@ -22,8 +25,10 @@ class DenseRetriever(BaseRetriever):
         from app.config.settings import get_settings
         settings = get_settings()
         
-        query_vector = await embed_query(query)
-        if not query_vector:
+        try:
+            query_vector = await embed_query(query)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Dense retrieval skipped, embedding unavailable: %s", exc)
             return []
             
         results = await qdrant_search(query_vector, session_id, top_k=top_k)
