@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.config.settings import get_settings
-from app.rag import correction
+from app.rag import compression, correction
+from app.rag.filters import MetadataFilter
 from app.rag.query_rewrite import rewrite_query
 from app.rag.retrievers import BM25Retriever, DenseRetriever
 from app.utils.logger import get_logger
@@ -28,8 +29,10 @@ class RetrievalConfig:
     rewrite: bool = True
     rerank: str = "onnx"
     correction: str = "crag"
+    compress: bool = True
     top_k: int = 5
     candidates: int = 20
+    filters: MetadataFilter | None = None
 
     @classmethod
     def from_settings(cls) -> "RetrievalConfig":
@@ -38,6 +41,7 @@ class RetrievalConfig:
             rewrite=settings.RAG_QUERY_REWRITE,
             rerank=settings.RAG_RERANK,
             correction=settings.RAG_CORRECTION,
+            compress=settings.RAG_COMPRESS,
             top_k=settings.TOP_K,
         )
 
@@ -47,6 +51,11 @@ class RetrievalResult:
     chunks: list[dict[str, Any]]
     queries: list[str] = field(default_factory=list)
     trace: dict[str, Any] = field(default_factory=dict)
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token estimate: about four characters per token."""
+    return max(1, len(text) // 4)
 
 
 def fuse_rrf(rankings: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -72,11 +81,11 @@ def fuse_rrf(rankings: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 async def _candidates(query: str, session_id: str, config: RetrievalConfig) -> list[dict[str, Any]]:
     dense = DenseRetriever()
     if not config.hybrid:
-        return await dense.retrieve(query, session_id, top_k=config.candidates)
+        return await dense.retrieve(query, session_id, top_k=config.candidates, metadata=config.filters)
     lexical = BM25Retriever()
     results = await asyncio.gather(
-        dense.retrieve(query, session_id, top_k=config.candidates),
-        lexical.retrieve(query, session_id, top_k=config.candidates),
+        dense.retrieve(query, session_id, top_k=config.candidates, metadata=config.filters),
+        lexical.retrieve(query, session_id, top_k=config.candidates, metadata=config.filters),
         return_exceptions=True,
     )
     lists = []
@@ -143,7 +152,20 @@ async def retrieve(
                 chunks, best = correction.apply_grades(chunks, scores)
                 trace["stages"].append({"stage": "corrective_retrieve", "query": better, "best": best, "kept": len(chunks)})
                 trace["corrected"] = True
+    if config.compress and chunks:
+        result = compression.compress(
+            question, chunks, max_chars_per_chunk=settings.RAG_COMPRESS_MAX_CHARS
+        )
+        chunks = result.chunks
+        trace["stages"].append({"stage": "compress", **result.trace})
+
     trace["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     for chunk in chunks:
         chunk.setdefault("score", 0.0)
     return RetrievalResult(chunks=chunks[: config.top_k], queries=trace["queries"], trace=trace)
+
+
+def context_and_tokens(chunks: list[dict[str, Any]]) -> tuple[str, int]:
+    """Build the model-facing context and its estimated token count."""
+    context = "\n\n".join(f"[{c.get('filename', 'doc')}] {c.get('text', '')}" for c in chunks)
+    return context, estimate_tokens(context)

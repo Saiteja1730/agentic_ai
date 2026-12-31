@@ -6,6 +6,7 @@ from typing import Any
 from rank_bm25 import BM25Okapi
 
 from app.rag.embeddings import embed_query
+from app.rag.filters import MetadataFilter
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -14,14 +15,22 @@ from app.rag.qdrant_store import search as qdrant_search, fetch_all_session_chun
 
 class BaseRetriever(ABC):
     @abstractmethod
-    async def retrieve(self, query: str, session_id: str, top_k: int) -> list[dict[str, Any]]:
+    async def retrieve(
+        self,
+        query: str,
+        session_id: str,
+        top_k: int,
+        metadata: "MetadataFilter | None" = None,
+    ) -> list[dict[str, Any]]:
         """Retrieve top_k chunks for the query within the given session."""
         pass
 
 
 class DenseRetriever(BaseRetriever):
     """Semantic vector search using Qdrant."""
-    async def retrieve(self, query: str, session_id: str, top_k: int) -> list[dict[str, Any]]:
+    async def retrieve(
+        self, query: str, session_id: str, top_k: int, metadata=None
+    ) -> list[dict[str, Any]]:
         from app.config.settings import get_settings
         settings = get_settings()
         
@@ -31,7 +40,7 @@ class DenseRetriever(BaseRetriever):
             logger.warning("Dense retrieval skipped, embedding unavailable: %s", exc)
             return []
             
-        results = await qdrant_search(query_vector, session_id, top_k=top_k)
+        results = await qdrant_search(query_vector, session_id, top_k=top_k, metadata=metadata)
         
         # Retrieval Confidence Check
         # Only keep chunks above the configured threshold
@@ -41,8 +50,10 @@ class DenseRetriever(BaseRetriever):
 
 class BM25Retriever(BaseRetriever):
     """Lexical keyword search using BM25."""
-    async def retrieve(self, query: str, session_id: str, top_k: int) -> list[dict[str, Any]]:
-        chunks = await fetch_all_session_chunks(session_id)
+    async def retrieve(
+        self, query: str, session_id: str, top_k: int, metadata=None
+    ) -> list[dict[str, Any]]:
+        chunks = await fetch_all_session_chunks(session_id, metadata=metadata)
         if not chunks:
             return []
 

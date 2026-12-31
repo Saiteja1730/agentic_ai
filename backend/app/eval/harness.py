@@ -157,12 +157,13 @@ async def _index_corpus(session_id: str, contextual: bool) -> int:
 
 
 VARIANTS = [
-    ("v0_dense", {"hybrid": False, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False}),
-    ("v1_hybrid_rrf", {"hybrid": True, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False}),
-    ("v2_cross_encoder", {"hybrid": True, "rewrite": False, "rerank": "onnx", "correction": "off", "contextual": False}),
-    ("v3_query_rewrite", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": False}),
-    ("v4_contextual_chunks", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": True}),
-    ("v5_crag_correction", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "crag", "contextual": True}),
+    ("v0_dense", {"hybrid": False, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False, "compress": False}),
+    ("v1_hybrid_rrf", {"hybrid": True, "rewrite": False, "rerank": "none", "correction": "off", "contextual": False, "compress": False}),
+    ("v2_cross_encoder", {"hybrid": True, "rewrite": False, "rerank": "onnx", "correction": "off", "contextual": False, "compress": False}),
+    ("v3_query_rewrite", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": False, "compress": False}),
+    ("v4_contextual_chunks", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": True, "compress": False}),
+    ("v5_crag_correction", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "crag", "contextual": True, "compress": False}),
+    ("v6_contextual_compression", {"hybrid": True, "rewrite": True, "rerank": "onnx", "correction": "off", "contextual": True, "compress": True}),
 ]
 
 
@@ -184,6 +185,7 @@ async def run_retrieval(rows: list[dict[str, Any]], variants: list[tuple[str, di
             rewrite=cfg["rewrite"],
             rerank=cfg["rerank"],
             correction=cfg["correction"],
+            compress=cfg.get("compress", False),
             top_k=5,
         )
         rows_out = []
@@ -202,12 +204,52 @@ async def run_retrieval(rows: list[dict[str, Any]], variants: list[tuple[str, di
                     "queries": result.queries,
                 }
             )
-        out["variants"][name] = {
-            "config": cfg,
-            "metrics": deterministic.retrieval_metrics(rows_out, k=5),
-            "rows": rows_out,
-        }
+        context_chars = [sum(len(c.get("text", "")) for c in row["retrieved"]) for row in rows_out]
+        metrics = deterministic.retrieval_metrics(rows_out, k=5)
+        metrics["mean_context_chars"] = round(sum(context_chars) / max(1, len(context_chars)), 1)
+        metrics["mean_context_tokens_est"] = round(metrics["mean_context_chars"] / 4, 1)
+        out["variants"][name] = {"config": cfg, "metrics": metrics, "rows": rows_out}
     return out
+
+
+# ---------------------------------------------------------------------- filters
+async def run_filters(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Metadata filters must exclude documents at query time, not after the fact."""
+    from app.rag.filters import MetadataFilter
+    from app.rag.pipeline import RetrievalConfig, retrieve
+
+    session = "eval-filters"
+    await _index_corpus(session, contextual=False)
+    out = []
+    for row in rows:
+        config = RetrievalConfig.from_settings()
+        config.rewrite = False
+        config.correction = "off"
+        config.compress = False
+        config.filters = MetadataFilter.from_dict(row.get("filter"))
+        result = await retrieve(row["query"], session, config=config)
+        returned = [c.get("filename", "") for c in result.chunks]
+        allowed = set(row["expected"]["allowed_docs"])
+        passed = all(name in allowed for name in returned) and (bool(returned) == row["expected"]["expect_nonempty"])
+        out.append(
+            {
+                "id": row["id"],
+                "query": row["query"],
+                "filter": row.get("filter"),
+                "expected": row["expected"],
+                "returned_docs": returned,
+                "passed": passed,
+            }
+        )
+    passed = sum(1 for row in out if row["passed"])
+    return {
+        "rows": out,
+        "metrics": {
+            "pass_rate": round(passed / max(1, len(out)), 4),
+            "n": len(out),
+            "failures": [row for row in out if not row["passed"]],
+        },
+    }
 
 
 # --------------------------------------------------------------------- answers
@@ -422,6 +464,8 @@ async def run(
         rows = load_suite(name)
         return rows[offset : (offset + limit) if limit else None]
 
+    if "filters" in suites:
+        report["suites"]["filters"] = await run_filters(slice_rows("filters"))
     if "guardrails" in suites:
         report["suites"]["guardrails"] = run_guardrails(slice_rows("guardrails"))
     if "tool_contracts" in suites:

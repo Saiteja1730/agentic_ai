@@ -8,6 +8,7 @@ from qdrant_client.http import models as qmodels
 from app.config.settings import get_settings
 from app.rag.embeddings import get_embedding_dim
 from app.utils.logger import get_logger
+from app.rag.filters import MetadataFilter, doc_type_for, now_iso
 from app.utils.retry import async_retry
 
 settings = get_settings()
@@ -113,6 +114,8 @@ async def upsert_chunks(
                     "filename": filename,
                     "session_id": session_id,
                     "chunk_index": idx,
+                    "doc_type": doc_type_for(filename),
+                    "indexed_at": now_iso(),
                 },
             )
             for idx, (chunk, vector, ptext) in enumerate(zip(chunks, vectors, parents))
@@ -124,10 +127,33 @@ async def upsert_chunks(
         return 0
 
 
+def _filter_conditions(session_id: str, metadata: MetadataFilter | None) -> list[qmodels.FieldCondition]:
+    """Build the Qdrant conditions for session scope plus any metadata filter."""
+    conditions = [
+        qmodels.FieldCondition(key="session_id", match=qmodels.MatchValue(value=session_id))
+    ]
+    if metadata is None or metadata.is_empty():
+        return conditions
+    if metadata.filenames:
+        conditions.append(
+            qmodels.FieldCondition(key="filename", match=qmodels.MatchAny(any=list(metadata.filenames)))
+        )
+    if metadata.doc_types:
+        conditions.append(
+            qmodels.FieldCondition(key="doc_type", match=qmodels.MatchAny(any=list(metadata.doc_types)))
+        )
+    if metadata.indexed_after:
+        conditions.append(
+            qmodels.FieldCondition(key="indexed_at", range=qmodels.DatetimeRange(gte=metadata.indexed_after))
+        )
+    return conditions
+
+
 async def search(
     query_vector: list[float],
     session_id: str,
     top_k: int = 5,
+    metadata: MetadataFilter | None = None,
 ) -> list[dict[str, Any]]:
     ready = await ensure_collection()
     if not ready:
@@ -139,9 +165,7 @@ async def search(
             query=query_vector,
             using="default",
             limit=top_k,
-            query_filter=qmodels.Filter(
-                must=[qmodels.FieldCondition(key="session_id", match=qmodels.MatchValue(value=session_id))]
-            ),
+            query_filter=qmodels.Filter(must=_filter_conditions(session_id, metadata)),
             with_payload=True,
         )
         return [
@@ -149,6 +173,8 @@ async def search(
                 "text": (p.payload.get("parent_text") or p.payload.get("text", "")) if p.payload else "",
                 "child_text": p.payload.get("text", "") if p.payload else "",
                 "filename": p.payload.get("filename", "") if p.payload else "",
+                "doc_type": p.payload.get("doc_type", "") if p.payload else "",
+                "indexed_at": p.payload.get("indexed_at", "") if p.payload else "",
                 "score": getattr(p, "score", 0.0),
             }
             for p in result.points
@@ -158,7 +184,9 @@ async def search(
         return []
 
 
-async def fetch_all_session_chunks(session_id: str) -> list[dict[str, Any]]:
+async def fetch_all_session_chunks(
+    session_id: str, metadata: MetadataFilter | None = None
+) -> list[dict[str, Any]]:
     ready = await ensure_collection()
     if not ready:
         return []
@@ -166,9 +194,7 @@ async def fetch_all_session_chunks(session_id: str) -> list[dict[str, Any]]:
         client = get_qdrant_client()
         result, _ = await client.scroll(
             collection_name=settings.QDRANT_COLLECTION,
-            scroll_filter=qmodels.Filter(
-                must=[qmodels.FieldCondition(key="session_id", match=qmodels.MatchValue(value=session_id))]
-            ),
+            scroll_filter=qmodels.Filter(must=_filter_conditions(session_id, metadata)),
             limit=10000,
             with_payload=True,
             with_vectors=False,
@@ -179,6 +205,8 @@ async def fetch_all_session_chunks(session_id: str) -> list[dict[str, Any]]:
                 "text": (p.payload.get("parent_text") or p.payload.get("text", "")) if p.payload else "",
                 "child_text": p.payload.get("text", "") if p.payload else "",
                 "filename": p.payload.get("filename", "") if p.payload else "",
+                "doc_type": p.payload.get("doc_type", "") if p.payload else "",
+                "indexed_at": p.payload.get("indexed_at", "") if p.payload else "",
             }
             for p in result
         ]

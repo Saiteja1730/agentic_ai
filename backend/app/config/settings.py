@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     RAG_CONTEXTUAL: bool = True        # prepend a context line to each chunk at index time
     RAG_RERANK: str = "onnx"           # "onnx" (local cross-encoder), "gemini", "none"
     RAG_CORRECTION: str = "crag"       # "off", "grade" (drop irrelevant), "crag" (re-retrieve)
+    RAG_COMPRESS: bool = True          # extractive compression before the model sees chunks
+    RAG_COMPRESS_MAX_CHARS: int = 600  # per-chunk budget after compression
     RAG_SEMANTIC_CACHE: bool = False   # answer cache keyed by query embedding
     RAG_SEMANTIC_CACHE_THRESHOLD: float = 0.96
     ONNX_RERANKER_PATH: str = "models/ce-minilm-l6/onnx/model.onnx"

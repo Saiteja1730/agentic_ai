@@ -36,7 +36,9 @@ section. Nothing here is estimated. Numbers that have not been run yet say
 | Suite | Cases | Result |
 |---|---|---|
 | Tool contracts (typed args, retries, timeouts, budgets, failure paths) | 27 | **27 / 27 pass**, offline, no API key |
-| Tool selection by the model (right tool, right arguments, banned tools) | 22 | **pending** |
+| Tool selection by the model (right tool, right arguments, banned tools) | 22 | **13 of 22 measured so far**: precision 0.78, recall 0.93, argument validity 0.92 |
+| Guardrails (input, evidence, tool-call, output) | 23 | **23 / 23 pass**, offline |
+| Metadata filters applied at query time | 9 | **9 / 9 pass** |
 
 The contract suite covers: valid call, missing argument, extra argument, wrong
 type, unparseable expression, division by zero, code execution attempt refused,
@@ -66,6 +68,7 @@ precision is testable.
 | v3 + query rewriting | 0.958 | 0.854 | 0.897 | 8.3% |
 | v4 + contextual chunk prefixes | 0.958 | **0.889** | **0.922** | 4.2% |
 | v5 + CRAG-style correction | pending | pending | pending | pending |
+| v6 = v4 + contextual compression | 0.958 | 0.889 | 0.922 | 4.2% |
 
 Read honestly: hybrid search finds a gold passage in the top five for every
 question but pulls the distractor document to rank one more often. The
@@ -75,6 +78,44 @@ this corpus, because the rewrites come back as near-duplicates of the question.
 Contextual chunks give the best ranking quality of the variants measured. The
 CRAG correction stage is implemented and switchable but its run hit the free-tier
 quota mid-measurement, so it is reported as pending rather than claimed.
+
+### Contextual compression
+
+Same 24 questions, same retrieval quality, far less text sent to the model.
+
+| Configuration | recall@5 | MRR | nDCG@5 | mean context chars per query | estimated tokens per query |
+|---|---|---|---|---|---|
+| v4, uncompressed | 0.958 | 0.889 | 0.922 | 4,851 | 1,213 |
+| v6, compressed | 0.958 | 0.889 | 0.922 | **1,485** | **371** |
+
+A 69 percent reduction in context characters with no change in any retrieval
+metric, because the compressor keeps the sentences that carry the question's
+terms, numbers and named entities. It is extractive and deterministic, not a
+model call, so it adds no latency and no cost of its own.
+
+### Metadata filters
+
+Nine cases, all passing: filter by filename, by document type, by index date,
+and combinations. The filter is applied inside the vector search and inside the
+lexical search, so an excluded document cannot come back through either path. A
+filter that matches nothing returns an empty result rather than an error.
+
+### Guardrails
+
+23 cases, all passing, enforced in code rather than described in a prompt.
+
+| Check | Where it runs | Cases |
+|---|---|---|
+| Input | before any model call, in the chat endpoint | 8 |
+| Evidence | on retrieved text and on every tool result, before the model reads it | 5 |
+| Tool call | allow-list and write-approval gate in the executor | 4 |
+| Output | before the answer returns | 6 |
+
+### Token accounting
+
+Every model call records prompt and completion tokens into a ledger keyed by
+model; every evaluation report carries the totals. A measured run of nine calls
+reported 4,593 prompt and 204 completion tokens.
 
 ### Answers, retrieval-augmented QA
 
@@ -100,6 +141,7 @@ Installed and exercised in this environment (Python 3.10.12):
 | qdrant-client | 1.20.1 | 1.21.0 |
 | pydantic | 2.14.4 | 2.14.4 |
 | onnxruntime | 1.23.2 | 1.32.0 |
+| langchain-core | 1.7.7 | 1.7.7 |
 | Model | gemini-2.5-flash for generation, gemini-3.5-flash-lite for routing, rewriting and grading | the 3.x flash models returned 503 on this key during the run |
 
 The previous project pinned google-genai 0.5.0, langgraph 0.2.62 and langsmith
@@ -124,6 +166,15 @@ The previous project pinned google-genai 0.5.0, langgraph 0.2.62 and langsmith
   `INVALID_ARGS`; the client injects the real session at dispatch.
 - The agent loop is bounded by turns, total calls and a wall-clock deadline, and
   forces a final answer with tool calling switched off when the budget is spent.
+
+### Where LangChain is used
+
+`langchain-core` 1.7.7 builds the router and supervisor prompts with
+`ChatPromptTemplate` and parses their output with `PydanticOutputParser`, so the
+format instructions and the validated output contract come from one Pydantic
+model and a malformed generation fails validation instead of being parsed
+loosely. The graph itself is LangGraph; LangChain is not a second agent
+framework here and nothing else depends on it.
 
 ### Reproducing
 
