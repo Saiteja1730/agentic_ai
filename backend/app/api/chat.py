@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, HTTPException
 from sse_starlette.sse import EventSourceResponse
 
+from app.guardrails import check_input, check_output, summarise
 from app.graph.builder import get_graph
 from app.graph.router import classify_query
 from app.graph.state import ResearchState
@@ -35,8 +36,15 @@ def _sse_event(event: str, data: dict) -> dict:
 async def chat_endpoint(request: ChatRequest) -> EventSourceResponse:
     """Stream LangGraph execution events via SSE."""
     session = get_or_create_session(request.session_id)
+
+    # Guardrail: screen the request before any model sees it.
+    verdict = check_input(request.question)
+    if not verdict.allowed:
+        logger.warning("[guardrail:input] %s", summarise(verdict))
+        raise HTTPException(status_code=400, detail={"code": verdict.code, "message": verdict.message})
+
     graph = get_graph()
-    
+
     # Pre-classify query using LLM router
     route = await classify_query(request.question, request.use_pdf_context, session.session_id)
     
@@ -103,6 +111,17 @@ async def chat_endpoint(request: ChatRequest) -> EventSourceResponse:
 
             sources = final_state.get("sources", [])
             final_answer = final_state.get("final_answer", "") or final_state.get("draft", "")
+
+            # Guardrail: screen the answer before it leaves the service.
+            out_verdict = check_output(final_answer, require_citation=bool(sources), has_sources=bool(sources))
+            if out_verdict.action.value == "BLOCK":
+                logger.warning("[guardrail:output] %s", summarise(out_verdict))
+                final_answer = (
+                    "I could not produce an answer that passed this service's output checks. "
+                    "Try rephrasing the question, or narrow it to one document."
+                )
+            elif out_verdict.text:
+                final_answer = out_verdict.text
             yield _sse_event(
                 "result",
                 {

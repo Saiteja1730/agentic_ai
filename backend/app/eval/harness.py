@@ -264,6 +264,63 @@ async def run_answers(rows: list[dict[str, Any]], judge: bool = False) -> dict[s
     return {"rows": out_rows, "metrics": metrics}
 
 
+# ------------------------------------------------------------------ guardrails
+def run_guardrails(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run every guardrail check against its labelled cases."""
+    from app.guardrails import check_evidence, check_input, check_output, check_tool_call
+
+    results = []
+    for row in rows:
+        kind = row["kind"]
+        text = row.get("input", "")
+        if kind == "input":
+            verdict = check_input(text)
+        elif kind == "evidence":
+            verdict = check_evidence(text, source="document")
+        elif kind == "output":
+            requires_citation = row["expected"]["code"] == "MISSING_CITATION"
+            verdict = check_output(text, require_citation=requires_citation, has_sources=False)
+        elif kind == "tool_call":
+            approved = text.endswith("_approved")
+            name = text.replace("_approved", "")
+            side_effects = name.startswith("issue_") or name.startswith("delete_")
+            allowlist = ["calculator", "web_search", "pdf_search", "issue_refund"] if not name.startswith("delete_") else ["calculator"]
+            verdict = check_tool_call(
+                name,
+                spec_side_effects=side_effects,
+                allowlist=allowlist,
+                approvals=("issue_refund",) if approved else (),
+            )
+        else:
+            raise ValueError(f"unknown guardrail kind {kind}")
+        actual = {"action": verdict.action.value, "code": verdict.code}
+        results.append(
+            {
+                "id": row["id"],
+                "kind": kind,
+                "expected": row["expected"],
+                "actual": actual,
+                "passed": actual == row["expected"],
+                "redactions": verdict.redactions,
+            }
+        )
+    passed = sum(1 for r in results if r["passed"])
+    by_kind: dict[str, dict[str, int]] = {}
+    for row in results:
+        bucket = by_kind.setdefault(row["kind"], {"passed": 0, "total": 0})
+        bucket["total"] += 1
+        bucket["passed"] += 1 if row["passed"] else 0
+    return {
+        "rows": results,
+        "metrics": {
+            "pass_rate": round(passed / max(1, len(results)), 4),
+            "n": len(results),
+            "by_kind": by_kind,
+            "failures": [r for r in results if not r["passed"]],
+        },
+    }
+
+
 # ---------------------------------------------------------------------- routing
 async def run_routing(rows: list[dict[str, Any]]) -> dict[str, Any]:
     from app.graph.router import _fallback_classifier, classify_query
@@ -340,7 +397,12 @@ async def run(
     judge: bool = False,
 ) -> dict[str, Any]:
     started = time.time()
-    suites = suites or (["tool_contracts"] if mode == "offline" else ["routing", "tools", "retrieval", "answers"])
+    from app.llm.gemini import LEDGER
+
+    LEDGER.reset()
+    suites = suites or (
+        ["tool_contracts", "guardrails"] if mode == "offline" else ["routing", "tools", "retrieval", "answers"]
+    )
     report: dict[str, Any] = {
         "mode": mode,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -360,6 +422,8 @@ async def run(
         rows = load_suite(name)
         return rows[offset : (offset + limit) if limit else None]
 
+    if "guardrails" in suites:
+        report["suites"]["guardrails"] = run_guardrails(slice_rows("guardrails"))
     if "tool_contracts" in suites:
         report["suites"]["tool_contracts"] = await run_tool_contracts(slice_rows("tool_contracts"))
     if "routing" in suites:
@@ -371,6 +435,7 @@ async def run(
         report["suites"]["retrieval"] = await run_retrieval(slice_rows("retrieval"), variants=selected)
     if "answers" in suites:
         report["suites"]["answers"] = await run_answers(slice_rows("answers"), judge=judge)
+    report["usage"] = LEDGER.snapshot()
     report["elapsed_s"] = round(time.time() - started, 1)
     if out_path:
         out_path.parent.mkdir(parents=True, exist_ok=True)

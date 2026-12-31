@@ -9,7 +9,7 @@ from app.config.settings import get_settings
 
 settings = get_settings()
 
-SUITES = ("routing", "tools", "tool_contracts", "retrieval", "answers", "failure_paths")
+SUITES = ("routing", "tools", "tool_contracts", "retrieval", "answers", "failure_paths", "guardrails")
 
 
 def eval_root() -> Path:

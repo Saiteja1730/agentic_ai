@@ -1,6 +1,8 @@
 """Supervisor Agent: dynamically routes the research workflow."""
-import json
 from typing import Any
+
+from langchain_core.output_parsers import PydanticOutputParser
+from pydantic import BaseModel, Field
 
 from app.llm.gemini import generate_with_tools
 from app.tools.registry import registry
@@ -39,6 +41,16 @@ Once you are ready to make a decision, respond with ONLY valid JSON in this exac
   "reasoning": "<brief explanation of why this step is next>"
 }"""
 
+class SupervisorDecision(BaseModel):
+    """The supervisor's routing decision, validated rather than guessed."""
+
+    next_step: str = Field(description="One of the routing destinations.")
+    reasoning: str = Field(default="", description="Why this step is next.")
+
+
+_supervisor_parser = PydanticOutputParser(pydantic_object=SupervisorDecision)
+
+
 async def run_supervisor(state: ResearchState) -> dict[str, Any]:
     question = state.get("question", "")
     use_pdf = state.get("use_pdf_context", True)
@@ -73,7 +85,11 @@ async def run_supervisor(state: ResearchState) -> dict[str, Any]:
     route = state.get("route", "COMPLEX_RESEARCH")
     max_calls = 2 if route in ["GENERAL_SIMPLE", "PDF_SIMPLE", "WEB_SIMPLE"] else 6
 
-    prompt = f"Current state summary:\n{state_summary}\n\nYou may use tools if you need to quickly check something. What is the next step?"
+    prompt = (
+        f"Current state summary:\n{state_summary}\n\n"
+        f"{_supervisor_parser.get_format_instructions()}\n\n"
+        "You may use tools if you need to quickly check something. What is the next step?"
+    )
     
     raw = await generate_with_tools(
         prompt=prompt,
@@ -83,20 +99,19 @@ async def run_supervisor(state: ResearchState) -> dict[str, Any]:
         max_total_calls=max_calls
     )
     
-    result = {}
+    decision: SupervisorDecision | None = None
     if raw:
-        raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         try:
-            result = json.loads(raw)
-        except json.JSONDecodeError:
-            logger.error("Failed to parse JSON from Supervisor response.")
+            decision = _supervisor_parser.parse(raw)
+        except Exception as exc:  # noqa: BLE001 - a bad generation must not crash the run
+            logger.error("Supervisor output did not parse: %s", exc)
 
-    if not result or "next_step" not in result:
+    if decision is None:
         logger.warning("Supervisor returned malformed response; defaulting to end.")
-        result = {"next_step": "end", "reasoning": "Malformed supervisor output."}
-        
-    next_step = result.get("next_step")
-    reasoning = result.get("reasoning", "")
+        decision = SupervisorDecision(next_step="end", reasoning="Malformed supervisor output.")
+
+    next_step = decision.next_step
+    reasoning = decision.reasoning
     
     # Fallback/sanity checks
     valid_steps = {"planner", "web_search", "pdf_search", "parallel_search", "collector", "writer", "critic", "direct_response", "end"}

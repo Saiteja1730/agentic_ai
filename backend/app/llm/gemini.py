@@ -51,6 +51,67 @@ async def _pace(model: str) -> None:
         _pace_last[model] = time.monotonic()
 
 
+@dataclass
+class Usage:
+    """Token counts for one call or one run."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    calls: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "calls": self.calls,
+        }
+
+
+class UsageLedger:
+    """Process-wide token accounting, so a run can report what it cost."""
+
+    def __init__(self) -> None:
+        self.total = Usage()
+        self.by_model: dict[str, Usage] = {}
+
+    def record(self, model: str, prompt_tokens: int, completion_tokens: int) -> None:
+        for bucket in (self.total, self.by_model.setdefault(model, Usage())):
+            bucket.prompt_tokens += prompt_tokens
+            bucket.completion_tokens += completion_tokens
+            bucket.calls += 1
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "total": self.total.as_dict(),
+            "by_model": {model: usage.as_dict() for model, usage in self.by_model.items()},
+        }
+
+    def reset(self) -> None:
+        self.total = Usage()
+        self.by_model = {}
+
+
+LEDGER = UsageLedger()
+
+
+def _record_usage(model: str, response: Any) -> None:
+    """Read the provider's token counts and add them to the ledger."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return
+    prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+    completion_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+    LEDGER.record(model, prompt_tokens, completion_tokens)
+    logger.debug(
+        "[usage] %s prompt=%d completion=%d", model, prompt_tokens, completion_tokens
+    )
+
+
 class ModelRateLimited(RuntimeError):
     """The model provider refused the request for quota reasons."""
 
@@ -113,6 +174,7 @@ async def generate_text(
             response = await client.aio.models.generate_content(
                 model=model_name, contents=prompt, config=config
             )
+            _record_usage(model_name, response)
             return response.text or ""
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
@@ -145,6 +207,7 @@ async def generate_json(
             response = await client.aio.models.generate_content(
                 model=model_name, contents=prompt, config=config
             )
+            _record_usage(model_name, response)
             raw = (response.text or "").strip()
             break
         except Exception as exc:  # noqa: BLE001
@@ -177,6 +240,7 @@ class ToolLoopResult:
     stopped_reason: str = "answered"
     model: str = ""
     calls: int = 0
+    usage: dict[str, int] = field(default_factory=dict)
 
 
 FORCE_ANSWER_INSTRUCTION = (
@@ -229,6 +293,7 @@ async def generate_with_tools(
             chat = client.aio.chats.create(model=candidate, config=config)
             await _pace(candidate)
             response = await asyncio.wait_for(chat.send_message(prompt), timeout=MODEL_CALL_TIMEOUT_S)
+            _record_usage(candidate, response)
             break
         except Exception as exc:  # noqa: BLE001
             if _is_quota(exc):
@@ -281,6 +346,7 @@ async def generate_with_tools(
         try:
             await _pace(model_name)
             response = await asyncio.wait_for(chat.send_message(parts), timeout=MODEL_CALL_TIMEOUT_S)
+            _record_usage(model_name, response)
         except asyncio.TimeoutError as exc:
             stopped = "model_timeout"
             break
@@ -303,6 +369,7 @@ async def generate_with_tools(
         stopped_reason=stopped,
         model=model_name,
         calls=ctx.calls,
+        usage=LEDGER.by_model.get(model_name, Usage()).as_dict(),
     )
 
 
@@ -340,4 +407,5 @@ async def _force_final_answer(
             raise ModelRateLimited(f"Gemini quota exhausted on the forced final answer: {exc}") from exc
         logger.error("Forced final answer failed: %s", exc)
         return ""
+    _record_usage(model_name, response)
     return (response.text or "").strip()

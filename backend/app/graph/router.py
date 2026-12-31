@@ -7,6 +7,10 @@ from enum import Enum
 from typing import Optional
 from pydantic import BaseModel, Field
 
+from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import ValidationError
+
 from app.config.settings import get_settings
 from app.llm.gemini import generate_json
 from app.services.session_service import get_or_create_session
@@ -56,6 +60,32 @@ Available Routes:
 Output MUST be a JSON object with keys: "route", "confidence", "reasoning"."""
 
 
+_router_parser = PydanticOutputParser(pydantic_object=RouterOutput)
+
+# LangChain owns the prompt template and the output contract here: the format
+# instructions and the validation both come from RouterOutput, so the prompt and
+# the parser cannot drift apart.
+_router_prompt = ChatPromptTemplate.from_messages(
+    [
+        ("system", ROUTER_SYSTEM_INSTRUCTION + "\n\n{format_instructions}"),
+        (
+            "human",
+            'User Query: "{query}"\nPDF Context Active: {use_pdf}\nUploaded Files in Session: {files}',
+        ),
+    ]
+)
+
+
+def _render_router_prompt(query: str, use_pdf_context: bool, uploaded_files: list[str]) -> str:
+    messages = _router_prompt.format_messages(
+        format_instructions=_router_parser.get_format_instructions(),
+        query=query,
+        use_pdf=use_pdf_context,
+        files=uploaded_files,
+    )
+    return "\n\n".join(message.content for message in messages)
+
+
 async def classify_query(
     query: str, 
     use_pdf_context: bool = True, 
@@ -66,11 +96,7 @@ async def classify_query(
     uploaded_files = session.uploaded_files if session else []
     has_pdf = use_pdf_context and len(uploaded_files) > 0
 
-    prompt = (
-        f"User Query: \"{query}\"\n"
-        f"PDF Context Active: {use_pdf_context}\n"
-        f"Uploaded Files in Session: {uploaded_files}\n"
-    )
+    prompt = _render_router_prompt(query, use_pdf_context, uploaded_files)
 
     try:
         data = await generate_json(
@@ -81,9 +107,14 @@ async def classify_query(
         )
 
         if data and "route" in data:
-            chosen_route = str(data["route"]).strip()
-            confidence = float(data.get("confidence", 1.0))
-            reasoning = str(data.get("reasoning", ""))
+            try:
+                parsed = RouterOutput.model_validate(data)
+            except ValidationError as exc:
+                logger.warning("[Router] Output did not match the schema: %s", exc)
+                raise
+            chosen_route = parsed.route.value
+            confidence = parsed.confidence
+            reasoning = parsed.reasoning
 
             # Low confidence safety check
             if confidence < 0.5:

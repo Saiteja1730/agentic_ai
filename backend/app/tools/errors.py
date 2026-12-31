@@ -21,6 +21,8 @@ class ToolErrorCode(str, Enum):
     INTERNAL = "INTERNAL"
     DUPLICATE = "DUPLICATE"
     BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
+    TOOL_NOT_ALLOWED = "TOOL_NOT_ALLOWED"
+    APPROVAL_REQUIRED = "APPROVAL_REQUIRED"
 
 
 # Codes the executor may retry. Everything else fails fast: retrying a malformed
@@ -40,6 +42,8 @@ MODEL_HINTS: dict[ToolErrorCode, str] = {
     ToolErrorCode.INTERNAL: "The tool returned something unusable. Do not retry it; answer from what you have.",
     ToolErrorCode.DUPLICATE: "You already made this exact call. Use its result instead of repeating it.",
     ToolErrorCode.BUDGET_EXCEEDED: "The tool budget is spent. Answer now with what you have.",
+    ToolErrorCode.TOOL_NOT_ALLOWED: "That tool is not available for this request. Answer without it.",
+    ToolErrorCode.APPROVAL_REQUIRED: "That tool changes state and needs the user's approval first.",
 }
 
 

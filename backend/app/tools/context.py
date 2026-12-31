@@ -18,6 +18,8 @@ class ToolContext:
     records: list[dict[str, Any]] = field(default_factory=list)
     _seen: set[tuple[str, str]] = field(default_factory=set, repr=False)
     _started: float = field(default_factory=time.monotonic, repr=False)
+    allowed_tools: tuple[str, ...] = ()
+    approvals: tuple[str, ...] = ()
     deadline_s: float | None = None
     max_calls: int = 12
     calls: int = 0

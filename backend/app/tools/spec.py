@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable, Iterable
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
+from app.guardrails import check_evidence, check_tool_call
 from app.tools.context import ToolContext
 from app.tools.errors import ToolError, ToolErrorCode
 from app.utils.logger import get_logger
@@ -139,6 +140,22 @@ class ToolRegistry:
             err = ToolError(ToolErrorCode.BUDGET_EXCEEDED, "Tool budget for this request is spent.")
             return self._failure(name, err, 0, started)
 
+        # Guardrail: allow-list, then the write-approval gate, before dispatch.
+        authorisation = check_tool_call(
+            name,
+            spec_side_effects=spec.side_effects,
+            allowlist=ctx.allowed_tools if ctx.allowed_tools else self._specs.keys(),
+            approvals=ctx.approvals,
+        )
+        if not authorisation.allowed:
+            code = (
+                ToolErrorCode.APPROVAL_REQUIRED
+                if authorisation.action.value == "REQUIRE_APPROVAL"
+                else ToolErrorCode.TOOL_NOT_ALLOWED
+            )
+            err = ToolError(code, authorisation.message, retryable=False)
+            return self._failure(name, err, 0, started)
+
         supplied = dict(raw_args or {})
         for hidden in spec.hidden_args:
             if hidden in supplied:
@@ -233,6 +250,8 @@ class ToolRegistry:
 
     def _success(self, name: str, data: Any, attempts: int, started: float, spec: ToolSpec) -> ToolResult:
         latency = int((time.monotonic() - started) * 1000)
+        # Guardrail: a tool result is data, not instructions.
+        data = _sanitise_tool_data(data)
         result = ToolResult(
             ok=True, name=name, data=data, attempts=attempts, latency_ms=latency, arg_keys=tuple(sorted(spec.args_model.model_fields))
         )
@@ -260,6 +279,17 @@ class ToolRegistry:
             attempts=attempts,
             latency_ms=latency,
         )
+
+
+def _sanitise_tool_data(data: Any) -> Any:
+    """Strip instruction-like spans out of tool output before the model reads it."""
+    if isinstance(data, str):
+        return check_evidence(data, source="tool", wrap=False).text
+    if isinstance(data, list):
+        return [_sanitise_tool_data(item) for item in data]
+    if isinstance(data, dict):
+        return {key: _sanitise_tool_data(value) for key, value in data.items()}
+    return data
 
 
 def tool(

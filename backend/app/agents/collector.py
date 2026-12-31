@@ -2,6 +2,7 @@
 from difflib import SequenceMatcher
 from typing import Any
 
+from app.guardrails import check_evidence
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -41,8 +42,14 @@ async def collect_evidence(
     context_lines = []
     for idx, item in enumerate(ranked, start=1):
         origin_label = "PDF" if item.get("origin") == "pdf" else "Web"
+        raw_text = item.get("snippet", item.get("text", ""))
+        # Guardrail: evidence is data, never instructions. Instruction-like spans
+        # are removed here, before the writer can act on them.
+        safe = check_evidence(raw_text, source=origin_label.lower())
+        if safe.redactions:
+            logger.warning("[guardrail:evidence] removed %s from %s", safe.redactions, item.get("title"))
         context_lines.append(
-            f"[{idx}] ({origin_label}) {item.get('title', 'Source')}: {item.get('snippet', item.get('text', ''))}"
+            f"[{idx}] ({origin_label}) {item.get('title', 'Source')}: {safe.text}"
         )
         
     if not web_results and pdf_results:
