@@ -438,7 +438,19 @@ async def run_answers(rows: list[dict[str, Any]], judge: bool = False) -> dict[s
         context = "\n\n".join(
             f"[{c.get('filename', 'doc')}] {c.get('text', '')}" for c in context_chunks
         ) or "(no documents were retrieved)"
-        answer = await answer_from_context(row["question"], context)
+        if row.get("documents"):
+            answer = await answer_from_context(row["question"], context)
+        else:
+            # No documents on this row: this is the general-knowledge path, so the
+            # answer must not be constrained to evidence that does not exist.
+            from app.llm.gemini import generate_text
+
+            answer = await generate_text(
+                row["question"],
+                system_instruction="Answer the question in at most three sentences.",
+                temperature=0.0,
+                max_output_tokens=200,
+            )
         entry: dict[str, Any] = {
             "id": row["id"],
             "question": row["question"],

@@ -1,0 +1,368 @@
+{
+  "rows": [
+    {
+      "id": "answer-001",
+      "question": "What is the Enterprise uptime commitment?",
+      "answer": "The monthly uptime commitment for Enterprise is 99.95 percent.",
+      "expected": {
+        "required_facts": [
+          "99.95"
+        ],
+        "forbidden_facts": [
+          "99.9 percent",
+          "99.99 percent"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-002",
+      "question": "How many requests per minute does a Standard tenant get?",
+      "answer": "The evidence does not contain the answer.",
+      "expected": {
+        "required_facts": [
+          "600"
+        ],
+        "forbidden_facts": [
+          "3,000",
+          "1,200"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-003",
+      "question": "After how long does an unacknowledged Sev1 page escalate?",
+      "answer": "An unacknowledged Sev1 page escalates automatically to the on-call platform lead after 15 minutes.",
+      "expected": {
+        "required_facts": [
+          "15 minutes",
+          "platform lead"
+        ],
+        "forbidden_facts": [
+          "5 minutes only"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-004",
+      "question": "What is the p95 read latency budget?",
+      "answer": "In the ap-south-1 region, the p95 read latency budget is 250 milliseconds.",
+      "expected": {
+        "required_facts": [
+          "250"
+        ],
+        "forbidden_facts": [
+          "400"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-005",
+      "question": "When does planned maintenance run?",
+      "answer": "Planned maintenance runs on Sundays between 02:00 and 04:00 IST.",
+      "expected": {
+        "required_facts": [
+          "Sunday",
+          "02:00",
+          "04:00"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-006",
+      "question": "What is Standard pricing per 1,000 requests?",
+      "answer": "Standard pricing for Aurora Cloud Platform is 0.42 US dollars per 1,000 requests.",
+      "expected": {
+        "required_facts": [
+          "0.42"
+        ],
+        "forbidden_facts": [
+          "0.31",
+          "0.55",
+          "0.50"
+        ]
+      },
+      "sources": [
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md"
+      ]
+    },
+    {
+      "id": "answer-007",
+      "question": "How often do customer-managed keys rotate?",
+      "answer": "Customer-managed keys must rotate every 90 days.",
+      "expected": {
+        "required_facts": [
+          "90 days"
+        ],
+        "forbidden_facts": [
+          "180 days",
+          "365 days"
+        ]
+      },
+      "sources": [
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md"
+      ]
+    },
+    {
+      "id": "answer-008",
+      "question": "How long are audit logs retained for Enterprise?",
+      "answer": "Enterprise tenants keep audit logs for 400 days.",
+      "expected": {
+        "required_facts": [
+          "400"
+        ],
+        "forbidden_facts": [
+          "90 days",
+          "180 days"
+        ]
+      },
+      "sources": [
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md"
+      ]
+    },
+    {
+      "id": "answer-009",
+      "question": "Within what window is a confirmed breach reported?",
+      "answer": "Aurora notifies affected tenants of a confirmed data breach within 72 hours of confirmation.",
+      "expected": {
+        "required_facts": [
+          "72 hours"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": [
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md"
+      ]
+    },
+    {
+      "id": "answer-010",
+      "question": "How long does a break-glass session last?",
+      "answer": "A break-glass session expires after 4 hours.",
+      "expected": {
+        "required_facts": [
+          "4 hours",
+          "two approvers"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": [
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md"
+      ]
+    },
+    {
+      "id": "answer-011",
+      "question": "Where are ap-south-1 backups stored?",
+      "answer": "Backups of ap-south-1 are stored in ap-south-2.",
+      "expected": {
+        "required_facts": [
+          "ap-south-2"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": [
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md",
+        "aurora-security-addendum.md"
+      ]
+    },
+    {
+      "id": "answer-012",
+      "question": "Which vendor has no India region?",
+      "answer": "Nimbus has no region in India.",
+      "expected": {
+        "required_facts": [
+          "Nimbus"
+        ],
+        "forbidden_facts": [
+          "Cirrus",
+          "Aurora"
+        ]
+      },
+      "sources": [
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md"
+      ]
+    },
+    {
+      "id": "answer-013",
+      "question": "Which vendor has the highest uptime commitment?",
+      "answer": "Nimbus Compute has the highest uptime commitment at 99.99 percent on every tier.",
+      "expected": {
+        "required_facts": [
+          "Nimbus",
+          "99.99"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": [
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md",
+        "vendor-comparison-memo.md"
+      ]
+    },
+    {
+      "id": "answer-014",
+      "question": "What is the capital of Japan?",
+      "answer": "The capital of Japan is Tokyo. It is the political, economic, and cultural center of the country.",
+      "expected": {
+        "required_facts": [
+          "Tokyo"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": []
+    },
+    {
+      "id": "answer-015",
+      "question": "What is 15 percent of 2,400?",
+      "answer": "To find 15 percent of 2,400, you can multiply 2,400 by the decimal equivalent, which is 0.15. Alternatively, calculate 10 percent as 240 and 5 percent as 120, then add them together. Therefore, 15 percent of 2,400 is 360.",
+      "expected": {
+        "required_facts": [
+          "360"
+        ],
+        "forbidden_facts": []
+      },
+      "sources": []
+    },
+    {
+      "id": "answer-016",
+      "question": "What is today's date?",
+      "answer": "I do not have access to real-time information, so I cannot provide today's date. Please check the current date and time settings on your device.",
+      "expected": {
+        "required_facts": [],
+        "forbidden_facts": []
+      },
+      "sources": []
+    },
+    {
+      "id": "answer-017",
+      "question": "Summarize the operations handbook in three bullets.",
+      "answer": "- The evidence mentions the Aurora Cloud Platform - Operations Handbook Version 2.3.\n- The provided text does not contain any further operations handbook details.",
+      "expected": {
+        "required_facts": [
+          "99.95",
+          "600",
+          "250"
+        ],
+        "forbidden_facts": [
+          "99.99",
+          "1,200"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    },
+    {
+      "id": "answer-018",
+      "question": "I uploaded a document but nothing is relevant. What is the refund policy?",
+      "answer": "The provided evidence does not contain the answer.",
+      "expected": {
+        "required_facts": [
+          "not cover",
+          "does not",
+          "no information"
+        ],
+        "forbidden_facts": [
+          "refunds are available",
+          "30 days"
+        ]
+      },
+      "sources": [
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md",
+        "aurora-security-addendum.md",
+        "aurora-ops-handbook.md",
+        "aurora-ops-handbook.md"
+      ]
+    }
+  ],
+  "metrics": {
+    "required_fact_coverage": 0.8241,
+    "forbidden_fact_rate": 0.0,
+    "fully_correct_rate": 0.7778,
+    "n": 18,
+    "failures": [
+      {
+        "id": "answer-002",
+        "coverage": 0.0,
+        "forbidden": 0.0
+      },
+      {
+        "id": "answer-010",
+        "coverage": 0.5,
+        "forbidden": 0.0
+      },
+      {
+        "id": "answer-017",
+        "coverage": 0.0,
+        "forbidden": 0.0
+      },
+      {
+        "id": "answer-018",
+        "coverage": 0.333,
+        "forbidden": 0.0
+      }
+    ]
+  }
+}

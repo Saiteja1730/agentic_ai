@@ -36,9 +36,10 @@ section. Nothing here is estimated. Numbers that have not been run yet say
 | Suite | Cases | Result |
 |---|---|---|
 | Tool contracts (typed args, retries, timeouts, budgets, failure paths) | 27 | **27 / 27 pass**, offline, no API key |
-| Tool selection by the model (right tool, right arguments, banned tools) | 22 | **13 of 22 measured so far**: precision 0.78, recall 0.93, argument validity 0.92 |
+| Tool selection by the model (right tool, right arguments, banned tools) | 22 | **21 scored**: precision 0.783, recall 0.900, F1 0.837, argument validity 0.952, banned-tool rate 0.095 |
 | Guardrails (input, evidence, tool-call, output) | 23 | **23 / 23 pass**, offline |
 | Metadata filters applied at query time | 9 | **9 / 9 pass** |
+| Failure paths (upstream down, empty, junk, budget, approval, injection) | 12 | **12 / 12 pass**, offline |
 
 The contract suite covers: valid call, missing argument, extra argument, wrong
 type, unparseable expression, division by zero, code execution attempt refused,
@@ -121,13 +122,25 @@ reported 4,593 prompt and 204 completion tokens.
 
 | Metric | Value | n |
 |---|---|---|
-| Required fact coverage | **0.833** | 6 of 18 rows so far |
-| Forbidden fact rate (wrong tier or vendor number) | **0.000** | 6 |
-| Fully correct | **0.833** | 6 |
+| Required fact coverage | **0.824** | 18 |
+| Forbidden fact rate (wrong tier or vendor number) | **0.000** | 18 |
+| Fully correct | **0.778** | 18 |
 
-The answers suite is running in slices because the free tier allows 15 model
-calls per minute per model. The remaining 12 rows and the LLM-judge scores are
-pending.
+Four rows miss, and they are worth naming rather than averaging away: one
+document question where retrieval returned the wrong passage, one where the
+answer gave the number but not the qualifying clause, one summary request that a
+three-sentence answer cannot satisfy, and one where the answer did not say
+plainly that the documents do not cover the topic. The LLM-judge scores
+(faithfulness, relevance, context precision) are still pending; the numbers above
+are deterministic fact checks, not judge output.
+
+### Router caveat
+
+The router figures (37 of 40 with the LLM, 36 of 40 with the deterministic
+fallback) were measured before the harness started excluding rows that fell back
+because of a free-tier rate limit. Four rows in that run hit the limit. Treat
+0.925 as a floor rather than a clean number; the harness now records which path
+answered each row and reports the two separately.
 
 ### Versions
 

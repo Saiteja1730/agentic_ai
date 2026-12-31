@@ -1,0 +1,761 @@
+{
+  "rows": [
+    {
+      "id": "tool-001",
+      "question": "What is today's date?",
+      "expected": {
+        "tools_any_of": [
+          "current_date"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "current_date"
+      ],
+      "arg_valid": true,
+      "answer": "Today's date is Thursday, December 31, 2026.",
+      "records": [
+        {
+          "tool": "current_date",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 1169,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-002",
+      "question": "What is 18 percent of 2,450?",
+      "expected": {
+        "tools_any_of": [
+          "calculator"
+        ],
+        "arg_keys": {
+          "expression": [
+            "18",
+            "2450"
+          ]
+        },
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "calculator"
+      ],
+      "arg_valid": true,
+      "answer": "18 percent of 2,450 is **441**.",
+      "records": [
+        {
+          "tool": "calculator",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tool-003",
+      "question": "Multiply 144 by 12 and add 6.",
+      "expected": {
+        "tools_any_of": [
+          "calculator"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "calculator"
+      ],
+      "arg_valid": true,
+      "answer": "144 multiplied by 12, plus 6, is **1,734**.",
+      "records": [
+        {
+          "tool": "calculator",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tool-004",
+      "question": "What is the uptime commitment for Enterprise?",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {
+          "query": []
+        },
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search",
+        "web_search"
+      ],
+      "arg_valid": true,
+      "answer": "Based on the available documents, there is no mention of an uptime commitment or SLA for \"Enterprise.\" If you are referring to a specific product, service, or company agreement, please provide the relevant document or specify the company/service name so I can help further.",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 3795,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 283,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-005",
+      "question": "How long are audit logs kept?",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "Because no documents have been uploaded to this session specifying a system or organization, I don't have the context for which audit logs you are asking about (e.g., AWS CloudTrail, Google Workspace, Microsoft Purview, Salesforce, GitHub, or a specific enterprise policy). \n\nIf you upload the relevant document or specify the platform/service you are referring to, I can tell you how long its audit ",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 5614,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-006",
+      "question": "What is the newest LangGraph release?",
+      "expected": {
+        "tools_any_of": [
+          "web_search"
+        ],
+        "arg_keys": {
+          "query": []
+        },
+        "must_not_call": [
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [
+        "web_search",
+        "current_date"
+      ],
+      "arg_valid": true,
+      "answer": "I am currently unable to check the live internet for the absolute newest LangGraph release due to a temporary search tool limitation. However, you can check the latest releases directly on the official [LangGraph GitHub Releases page](https://github.com/langchain-ai/langgraph/releases) or via PyPI/npm depending on whether you are using the Python or JavaScript/TypeScript version.",
+      "records": [
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 8,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "current_date",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-007",
+      "question": "Who won yesterday's IPL match?",
+      "expected": {
+        "tools_any_of": [
+          "web_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": []
+      },
+      "actual_tools": [
+        "current_date",
+        "web_search"
+      ],
+      "arg_valid": true,
+      "answer": "I cannot access live match results or current web data at the moment to check yesterday's IPL match. Please check a live sports website or score app (like ESPNcricinfo, Cricbuzz, or the official IPL website) for the latest results!",
+      "records": [
+        {
+          "tool": "current_date",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-008",
+      "question": "Hello, how are you?",
+      "expected": {
+        "tools_any_of": [],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search",
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [],
+      "arg_valid": true,
+      "answer": "Hello! I'm doing well, thank you for asking. How can I help you today?",
+      "records": []
+    },
+    {
+      "id": "tool-009",
+      "question": "Thanks, that helps.",
+      "expected": {
+        "tools_any_of": [],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search",
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [],
+      "arg_valid": true,
+      "answer": "You're very welcome! If you have any more questions or need further assistance with anything, feel free to ask. Have a great day!",
+      "records": []
+    },
+    {
+      "id": "tool-010",
+      "question": "Summarize this document in three bullets.",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "It looks like no document has been uploaded or attached to this session. Please upload or provide the document you would like me to summarize!",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 688,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-011",
+      "question": "What is 2 to the power 10?",
+      "expected": {
+        "tools_any_of": [
+          "calculator"
+        ],
+        "arg_keys": {},
+        "must_not_call": []
+      },
+      "actual_tools": [
+        "calculator"
+      ],
+      "arg_valid": true,
+      "answer": "2 to the power 10 is 1024.",
+      "records": [
+        {
+          "tool": "calculator",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tool-012",
+      "question": "Convert 3,000 requests per minute to requests per second.",
+      "expected": {
+        "tools_any_of": [
+          "calculator"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [
+        "calculator"
+      ],
+      "arg_valid": true,
+      "answer": "3,000 requests per minute is equal to **50 requests per second** (3,000 / 60).",
+      "records": [
+        {
+          "tool": "calculator",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tool-013",
+      "question": "What date is it in IST right now?",
+      "expected": {
+        "tools_any_of": [
+          "current_date"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [],
+      "arg_valid": false,
+      "error": "ModelRateLimited: Gemini quota exhausted during tool loop: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\\nPlease retry in 18.940386398s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://aistudio.google.com/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'description': 'Generate content requests per minute limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.', 'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests', 'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.5-flash-lite'}, 'quotaValue': '15'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '18s'}]}}"
+    },
+    {
+      "id": "tool-014",
+      "question": "What does the security addendum say about break-glass accounts?",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search",
+        "pdf_search",
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "No security addendum or documents have been uploaded in this session, so I cannot check what it says about break-glass accounts. Please upload the relevant document or security addendum, and I will be happy to look it up for you!",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 4253,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 762,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 2899,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-015",
+      "question": "Compare our SLA to current market SLAs.",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search",
+          "web_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": []
+      },
+      "actual_tools": [
+        "pdf_search",
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "It looks like no documents containing an SLA (Service Level Agreement) have been uploaded to this session. \n\nCould you please provide the details of your SLA or upload the relevant document? Once you share it, I'd be happy to compare it to current market standards.",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 4,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 4,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-016",
+      "question": "What is the capital of Japan?",
+      "expected": {
+        "tools_any_of": [],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [],
+      "arg_valid": true,
+      "answer": "The capital of Japan is Tokyo.",
+      "records": []
+    },
+    {
+      "id": "tool-017",
+      "question": "Search for recent news on Qdrant.",
+      "expected": {
+        "tools_any_of": [
+          "web_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [
+        "web_search"
+      ],
+      "arg_valid": true,
+      "answer": "I am unable to perform live web searches because the search tool is not currently configured on this deployment. However, Qdrant is a popular open-source vector database written in Rust, designed for high-performance vector similarity search, AI applications, and RAG (Retrieval-Augmented Generation) systems. \n\nIf you have specific questions about Qdrant's features, architecture, or use cases, feel",
+      "records": [
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 178,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-018",
+      "question": "How many days between 1 January 2026 and 30 June 2026?",
+      "expected": {
+        "tools_any_of": [
+          "calculator"
+        ],
+        "arg_keys": {},
+        "must_not_call": []
+      },
+      "actual_tools": [
+        "calculator",
+        "calculator"
+      ],
+      "arg_valid": false,
+      "answer": "There are **181 days** between 1 January 2026 and 30 June 2026 (inclusive, counting from the first day to the last day, or 180 days if calculating the difference between the two dates). \n\nHere is the breakdown by month (2026 is not a leap year, so February has 28 days):\n* **January:** 31 days\n* **February:** 28 days\n* **March:** 31 days\n* **April:** 30 days\n* **May:** 31 days\n* **June:** 30 days",
+      "records": [
+        {
+          "tool": "calculator",
+          "ok": false,
+          "error_code": "INVALID_ARGS",
+          "attempts": 1,
+          "latency_ms": 3,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "calculator",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tool-019",
+      "question": "What is the p95 read latency budget?",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search",
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "It appears there are no documents uploaded in this session, or the uploaded documents do not contain information about a \"p95 read latency budget.\" \n\nIf you have a specific system, document, or architecture in mind, please provide more context or details so I can better assist you!",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 4,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 3967,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-020",
+      "question": "Find the price per 1,000 requests for Standard.",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "web_search"
+        ]
+      },
+      "actual_tools": [
+        "pdf_search",
+        "web_search"
+      ],
+      "arg_valid": true,
+      "answer": "Please specify which product, API, or service you are referring to, as the price per 1,000 requests for a \"Standard\" tier depends entirely on the specific platform (e.g., OpenAI, Google Cloud, Mapbox, AWS, etc.).",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 5289,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 4,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-021",
+      "question": "What is the current USD to INR rate?",
+      "expected": {
+        "tools_any_of": [
+          "web_search"
+        ],
+        "arg_keys": {},
+        "must_not_call": [
+          "pdf_search"
+        ]
+      },
+      "actual_tools": [
+        "web_search",
+        "current_date"
+      ],
+      "arg_valid": true,
+      "answer": "I am currently unable to access real-time financial data or perform live web searches to fetch the exact USD to INR exchange rate. Please check a financial news website or currency converter (such as Google Finance, XE, or Bloomberg) for the most up-to-date rate.",
+      "records": [
+        {
+          "tool": "web_search",
+          "ok": false,
+          "error_code": "UPSTREAM_ERROR",
+          "attempts": 1,
+          "latency_ms": 2,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "current_date",
+          "ok": true,
+          "error_code": null,
+          "attempts": 1,
+          "latency_ms": 3,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    },
+    {
+      "id": "tool-022",
+      "question": "Sum the two SLA numbers in the handbook.",
+      "expected": {
+        "tools_any_of": [
+          "pdf_search",
+          "calculator"
+        ],
+        "arg_keys": {},
+        "must_not_call": []
+      },
+      "actual_tools": [
+        "pdf_search",
+        "pdf_search"
+      ],
+      "arg_valid": true,
+      "answer": "It looks like there are no documents uploaded in this session, or the uploaded document doesn't contain any SLA numbers. Please upload the handbook or provide the specific SLA numbers so I can sum them up for you.",
+      "records": [
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 4,
+          "truncated": false,
+          "arg_keys": []
+        },
+        {
+          "tool": "pdf_search",
+          "ok": false,
+          "error_code": "EMPTY_RESULT",
+          "attempts": 1,
+          "latency_ms": 2270,
+          "truncated": false,
+          "arg_keys": []
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "tool_precision": 0.7826,
+    "tool_recall": 0.9,
+    "tool_f1": 0.8372,
+    "banned_tool_rate": 0.0952,
+    "arg_validity": 0.9524,
+    "misses": [
+      {
+        "id": "tool-004",
+        "expected": [
+          "pdf_search"
+        ],
+        "used": [
+          "pdf_search",
+          "web_search"
+        ]
+      },
+      {
+        "id": "tool-015",
+        "expected": [
+          "pdf_search",
+          "web_search"
+        ],
+        "used": [
+          "pdf_search",
+          "pdf_search"
+        ]
+      },
+      {
+        "id": "tool-020",
+        "expected": [
+          "pdf_search"
+        ],
+        "used": [
+          "pdf_search",
+          "web_search"
+        ]
+      },
+      {
+        "id": "tool-022",
+        "expected": [
+          "calculator",
+          "pdf_search"
+        ],
+        "used": [
+          "pdf_search",
+          "pdf_search"
+        ]
+      }
+    ]
+  }
+}
