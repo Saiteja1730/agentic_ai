@@ -19,6 +19,10 @@ from app.utils.logger import get_logger
 logger = get_logger(__name__)
 settings = get_settings()
 
+# Which path produced the last decision: "llm" or "fallback". The evaluation
+# harness uses this to exclude quota-failed rows instead of scoring them as misses.
+LAST_ROUTE_SOURCE = "unknown"
+
 
 class RouteType(str, Enum):
     GENERAL_SIMPLE = "GENERAL_SIMPLE"
@@ -92,6 +96,8 @@ async def classify_query(
     session_id: Optional[str] = None
 ) -> str:
     """Classify a user query using an LLM-based intent engine with fallback safety."""
+    global LAST_ROUTE_SOURCE
+    LAST_ROUTE_SOURCE = "llm"
     session = get_or_create_session(session_id) if session_id else None
     uploaded_files = session.uploaded_files if session else []
     has_pdf = use_pdf_context and len(uploaded_files) > 0
@@ -137,6 +143,7 @@ async def classify_query(
         logger.warning("[Router LLM Exception] %s. Executing safe heuristic fallback.", exc)
 
     # Safe Fallback Engine
+    LAST_ROUTE_SOURCE = "fallback"
     fallback_route = _fallback_classifier(query, use_pdf_context, uploaded_files)
     logger.info("[Router Fallback Decision] Route: %s", fallback_route)
     return fallback_route

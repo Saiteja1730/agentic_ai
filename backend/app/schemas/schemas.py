@@ -4,10 +4,19 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class DocumentFilters(BaseModel):
+    """User-facing filters over the documents in a session."""
+
+    filenames: list[str] = Field(default_factory=list, description="Only search these documents")
+    doc_types: list[str] = Field(default_factory=list, description="pdf, markdown, text")
+    indexed_after: Optional[str] = Field(default=None, description="ISO date; only documents added after it")
+
+
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, description="The user's research question")
     session_id: Optional[str] = Field(default=None, description="Existing session id, if any")
     use_pdf_context: bool = Field(default=True, description="Whether to search uploaded PDFs")
+    filters: DocumentFilters = Field(default_factory=DocumentFilters, description="Optional document filters")
 
 
 class Source(BaseModel):

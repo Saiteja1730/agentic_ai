@@ -27,6 +27,8 @@ class ResearchState(TypedDict, total=False):
     supervisor_reasoning: str
     
     # Adaptive Graph / Metrics
+    filters: dict[str, Any]
+
     route: str
     gemini_calls: int
     tool_calls: int

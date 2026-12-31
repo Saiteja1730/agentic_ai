@@ -31,11 +31,19 @@ async def process_and_index_pdf(session_id: str, filename: str, file_path: str) 
     return await index_document(session_id, filename, text)
 
 
-async def run_pdf_search(session_id: str, queries: list[str]) -> list[dict[str, Any]]:
-    """Retrieve relevant chunks for each query from the session's indexed PDFs."""
+async def run_pdf_search(
+    session_id: str, queries: list[str], filters: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Retrieve relevant chunks for each query, honouring the user's document filters."""
+    from app.rag.filters import MetadataFilter
+    from app.rag.pipeline import RetrievalConfig
+
+    config = RetrievalConfig.from_settings()
+    config.filters = MetadataFilter.from_dict(filters)
+
     evidence: list[dict[str, Any]] = []
     for query in queries:
-        chunks = await retrieve_relevant_chunks(session_id, query)
+        chunks = await retrieve_relevant_chunks(session_id, query, config=config)
         for chunk in chunks:
             evidence.append(
                 {

@@ -74,6 +74,7 @@ async def chat_endpoint(request: ChatRequest) -> EventSourceResponse:
         "gemini_calls": 0,
         "tool_calls": 0,
         "skipped_agents": [],
+        "filters": request.filters.model_dump(),
     }
     config = {"configurable": {"thread_id": session.session_id}}
 

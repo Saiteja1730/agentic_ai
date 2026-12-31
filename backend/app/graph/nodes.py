@@ -36,7 +36,7 @@ async def pdf_search_node(state: ResearchState) -> dict[str, Any]:
     session_id = state.get("session_id", "")
     if not session_id:
         return {"pdf_results": []}
-    results = await run_pdf_search(session_id, queries)
+    results = await run_pdf_search(session_id, queries, filters=state.get("filters"))
     
     if not results:
         # Zero chunk handling
